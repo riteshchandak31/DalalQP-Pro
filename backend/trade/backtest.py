@@ -32,6 +32,7 @@ def run_backtest(provider: MarketDataProvider, universe, universe_name: str, par
     params.strategy.show_score = min(params.strategy.show_score, min_score)
     desk = Desk(db, provider, universe, params, NullHub(), Reviewer(db, use_ai=False))
     desk.universe_name = universe_name
+    done = 0
     for i, day in enumerate(days):
         if should_stop():
             break
@@ -46,12 +47,13 @@ def run_backtest(provider: MarketDataProvider, universe, universe_name: str, par
             for trade in db.trades(Trade.state == "PENDING"):
                 desk.oms.drop(trade.id, "REJECTED", "below the backtest score bar", desk.t)
         desk.close_all("end of data", first + BARS_PER_DAY * BAR)
+        done = i + 1
         if progress:
             progress(i + 1, len(days), len(db.trades(Trade.state == "CLOSED")))
     trades = db.trades(Trade.state == "CLOSED")
     stats = summarise(trades, params.risk.capital)
     return {
-        "start": days[0] if days else start, "end": days[-1] if days else end, "sessions": len(days),
+        "start": days[0] if days else start, "end": days[max(done - 1, 0)] if days else end, "sessions": done,
         "universe": universe_name, "min_score": min_score, "fingerprint": params.fingerprint(),
         "stats": stats, "elapsed_s": round(time.time() - started, 1),
         "badge": provider.badge,

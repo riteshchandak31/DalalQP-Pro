@@ -4,7 +4,6 @@ pandas==3.1.2
 numpy==2.4.6
 sqlmodel==0.0.53
 pydantic-settings==2.16.4
-APScheduler==3.11.4
 httpx==0.29.0
 yfinance==1.9.0
 pandas-market-calendars==5.7.3

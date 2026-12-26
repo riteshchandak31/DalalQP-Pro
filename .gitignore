@@ -1,4 +1,5 @@
 .env
+*.db.url
 .venv/
 __pycache__/
 *.pyc

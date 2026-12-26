@@ -7,6 +7,7 @@ Ctrl+C stops everything.   Options: --no-browser  --rebuild
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -129,6 +130,27 @@ def healthy(url: str, procs: list, timeout: float = 120) -> bool:
     return False
 
 
+def database() -> Path:
+    return Path(os.environ.get("DALAL_DB_PATH", ROOT / "dalal.db")).resolve()
+
+
+def database_id() -> str:
+    return hashlib.sha256(str(database()).encode()).hexdigest()[:12]
+
+
+def already_running() -> str:
+    """URL of a copy already serving this database, else an empty string.
+
+    Two copies on one database would each manage the same trades.
+    """
+    try:
+        url = Path(f"{database()}.url").read_text().strip()
+        with urllib.request.urlopen(f"{url}/api/health", timeout=3) as r:
+            return url if json.load(r).get("database") == database_id() else ""
+    except (OSError, ValueError):
+        return ""
+
+
 def stop(procs: list) -> None:
     for p in procs:
         if p.poll() is None:
@@ -142,6 +164,12 @@ def stop(procs: list) -> None:
 
 def main() -> int:
     print("\n  DALAL PILOT '92\n")
+    running = already_running()
+    if running:
+        say(f"Already running at {running}")
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(running)
+        return 0
     node = check_versions()
     ensure_python()
     if not (ROOT / ".env").exists():
@@ -153,7 +181,8 @@ def main() -> int:
     web_port = free_port(5173, {api_port})
     url = f"http://127.0.0.1:{web_port}"
     env = dict(os.environ, DALAL_TOKEN=secrets.token_urlsafe(32), DALAL_API_PORT=str(api_port),
-               DALAL_ORIGINS=f"{url},http://localhost:{web_port}", PYTHONUNBUFFERED="1")
+               DALAL_ORIGINS=f"{url},http://localhost:{web_port}",
+               DALAL_DB_ID=database_id(), PYTHONUNBUFFERED="1")
 
     procs: list[subprocess.Popen] = []
 
@@ -166,12 +195,13 @@ def main() -> int:
         procs.append(subprocess.Popen([str(PY), "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1",
                                        "--port", str(api_port), "--log-level", "warning"], cwd=ROOT, env=env))
         procs.append(subprocess.Popen([node, str(vite), "preview", "--host", "127.0.0.1", "--port", str(web_port),
-                                       "--strictPort"], cwd=FRONTEND, env=env, stdout=subprocess.DEVNULL))
+                                       "--strictPort", "--bypass-lock"], cwd=FRONTEND, env=env, stdout=subprocess.DEVNULL))
         if not healthy(f"http://127.0.0.1:{api_port}/api/health", procs) or not healthy(f"{url}/api/health", procs):
             fail("A server did not start. Read the messages above.")
         say(f"Ready at {url}   (Ctrl+C to stop)")
         STATE.mkdir(exist_ok=True)
         (STATE / "url").write_text(url)
+        Path(f"{database()}.url").write_text(url)
         if "--no-browser" not in sys.argv:
             webbrowser.open(url)
         while all(p.poll() is None for p in procs):

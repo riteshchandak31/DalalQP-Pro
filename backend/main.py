@@ -133,7 +133,8 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "booting": rt().booting, "db": rt().db.get("run_id") is not None}
+        return {"ok": True, "booting": rt().booting, "db": rt().db.get("run_id") is not None,
+                "database": os.environ.get("DALAL_DB_ID", "")}
 
     @app.get("/api/session")
     def session():
