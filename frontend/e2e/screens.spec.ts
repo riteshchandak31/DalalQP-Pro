@@ -85,7 +85,7 @@ test("every screen at three sizes", async ({ browser }) => {
       await go("/");
       await page.waitForTimeout(2500);
       await shot("04-ring");
-      for (const [route, name] of [["/chart", "05-chart-room"], ["/slips", "06-slips"], ["/khata", "07-khata"], ["/records", "08-record-room"], ["/trunk", "09-trunk-call"], ["/settings", "10-settings"]]) {
+      for (const [route, name] of [["/chart", "05-chart-room"], ["/slips", "06-slips"], ["/khata", "07-khata"], ["/records", "08-record-room"], ["/trunk", "09-trunk-call"], ["/settings", "10-settings"], ["/market", "11-strategy-market"]]) {
         await go(route);
         await page.waitForTimeout(500);
         if (route === "/records" && first) {
@@ -93,8 +93,21 @@ test("every screen at three sizes", async ({ browser }) => {
           await expect(page.getByTestId("backtest-result")).toBeVisible({ timeout: 300_000 });
           writeFileSync(path.join(ROOT, "screenshots", "backtest.json"), JSON.stringify(await page.evaluate(async () => (await fetch("/api/backtest")).json()), null, 1));
         }
+        if (route === "/market" && first) {
+          await page.getByTestId("strategy-momentum").getByRole("button", { name: "Test on last 5 sessions" }).click();
+          await expect(page.getByTestId("result-momentum")).toBeVisible({ timeout: 300_000 });
+        }
         await shot(name);
       }
+      if (first) {
+        // the Ring while the demo strategy is trading
+        await go("/market");
+        await page.getByTestId("strategy-momentum").getByRole("button", { name: "Use this strategy" }).click();
+        for (let i = 0; i < 4; i++) await step(page);
+      }
+      await go("/");
+      await page.waitForTimeout(1500);
+      await shot("12-ring-demo");
       expect(problems).toEqual([]);
       await context.close();
     }

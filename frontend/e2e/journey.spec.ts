@@ -334,7 +334,7 @@ test("top bar, desk, command palette and keyboard shortcuts", async () => {
   await recording.click();
   await expect(page.locator("html")).toHaveClass(/recording/);
   await recording.click();
-  for (const name of ["Price Feed", "Stock Picker", "Chart Marker", "Setup Hunter", "Second Opinion", "Risk Guard", "Order Desk"]) {
+  for (const name of ["Price Feed", "Stock Picker", "News Reader", "Chart Marker", "Setup Hunter", "Second Opinion", "Risk Guard", "Order Desk"]) {
     await page.locator('[data-tour="desk"]').getByRole("button", { name: new RegExp(name) }).click();
     const drawer = page.getByRole("dialog", { name, exact: true });
     await expect(drawer).toBeVisible();
@@ -379,6 +379,37 @@ test("top bar, desk, command palette and keyboard shortcuts", async () => {
   await until(page, (s) => !s.replay.searching, 150_000);
   await expect(page.getByRole("link", { name: "YouTube" })).toHaveAttribute("href", /youtube\.com\/@sumedhhkumar/);
   await expect(page.getByRole("link", { name: "Instagram" })).toHaveAttribute("href", /instagram\.com\/sumedhhkumar\.ai/);
+});
+
+test("Strategy Market: demo strategy trades often, shows profit and loss, stays out of results", async () => {
+  const before = await page.evaluate(async () => (await fetch("/api/khata")).json());
+  await page.locator("body").press("8");
+  await expect(page.getByRole("heading", { name: "Strategy Market" })).toBeVisible();
+  const demo = page.getByTestId("strategy-momentum");
+  await demo.getByRole("button", { name: "Test on last 5 sessions" }).click();
+  await expect(page.getByTestId("result-momentum")).toContainText("Profit / loss", { timeout: 170_000 });
+  await demo.getByRole("button", { name: "Use this strategy" }).click();
+  await expect(page.getByRole("link", { name: "DEMO STRATEGY · not counted" })).toBeVisible();
+
+  const day = (await state(page)).replay.sessions[2];
+  await page.getByLabel("Replay date").selectOption(day);
+  await until(page, (s) => s.replay.date === day);
+  await page.getByRole("button", { name: /Manual/ }).click();
+  await page.getByRole("dialog", { name: "Automation" }).getByRole("button", { name: "Switch on" }).click();
+  await until(page, (s) => s.auto);
+  for (let i = 0; i < 25; i++) await step(page);
+  const s = await state(page);
+  const demos = [...s.trades, ...s.recent].filter((t: any) => t.demo);
+  expect(demos.length).toBeGreaterThanOrEqual(3);
+  expect(demos[0].news.source).toMatch(/DEMO|YAHOO/);
+
+  const after = await page.evaluate(async () => (await fetch("/api/khata")).json());
+  expect(after.stats.net).toBe(before.stats.net);
+  expect(after.paper_closed).toBe(before.paper_closed);
+  await page.locator("body").press("8");
+  await expect(demo.locator("table.book tbody tr").first()).toBeVisible();
+  await page.getByTestId("strategy-sweep").getByRole("button", { name: "Use this strategy" }).click();
+  await until(page, (s) => s.strategy === "sweep" && !s.auto);
 });
 
 test("no internet and no cache: a clearly labelled synthetic market", async ({ browser }) => {

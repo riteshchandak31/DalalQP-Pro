@@ -89,6 +89,10 @@ class BacktestIn(Body):
     min_score: int = 75
 
 
+class StrategyIn(Body):
+    id: str
+
+
 def create_app(runtime: Runtime | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -287,6 +291,20 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     @app.get("/api/trades/{trade_id}/replay")
     def trade_replay(trade_id: int):
         return rt().trade_replay(trade_id)
+
+    @app.get("/api/strategies")
+    def strategies():
+        return rt().strategies()
+
+    @app.post("/api/strategies/activate")
+    def strategy_activate(body: StrategyIn):
+        rt().activate_strategy(body.id)
+        return done()
+
+    @app.post("/api/strategies/test")
+    def strategy_test(body: StrategyIn):
+        rt().test_strategy(body.id)
+        return {"ok": True}
 
     @app.get("/api/backtest")
     def backtest_status():

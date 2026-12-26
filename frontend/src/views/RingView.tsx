@@ -1,7 +1,7 @@
 import NumberFlow from "@number-flow/react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { DeskBar } from "../components/DeskBar";
 import { ReplayBar } from "../components/ReplayBar";
 import { SlipCard } from "../components/SlipCard";
@@ -67,17 +67,17 @@ function StockPlate({ row, plate, up, onOpen, onHover, compact }: {
             {up ? "▲ +" : "▼ −"}<NumberFlow value={Math.abs(row.change)} format={{ minimumFractionDigits: 2 }} />%
           </span>
         </span>
-        <span className="flex items-baseline justify-between gap-2">
+        {!(plate && plate.h < 40) && <span className="flex items-baseline justify-between gap-2">
           <span className="num text-[0.875rem]">₹<NumberFlow value={row.price} locales="en-IN" format={{ minimumFractionDigits: 2 }} /></span>
           <span className="num text-[0.875rem]" title={`Relative volume over ${row.relvol_sessions} earlier sessions`}>{row.relvol.toFixed(1)}× vol</span>
-        </span>
+        </span>}
         {(!compact || (plate && plate.h > 62)) && (
           <span className="block truncate text-[0.875rem] font-semibold" title={`${row.sector}. ${row.status_text}`}>{row.status === "none" || row.status === "watching" ? row.sector : `${STATUS[row.status]}${row.score ? ` · score ${row.score}` : ""}`}</span>
         )}
       </span>
       <span className="flex flex-none flex-col items-end gap-0.5">
-        <Spark values={row.spark} up={up} w={plate && plate.w < 240 ? 40 : 56} />
-        {compact && plate && plate.h <= 62 && <span className="text-[0.875rem] font-bold leading-none">{active ? STATUS[row.status].split(" ")[0] : ""}</span>}
+        <Spark values={row.spark} up={up} w={plate && plate.w < 240 ? 40 : 56} h={plate && plate.h < 40 ? 14 : 20} />
+        {compact && plate && plate.h >= 40 && plate.h <= 62 && <span className="text-[0.875rem] font-bold leading-none">{active ? STATUS[row.status].split(" ")[0] : ""}</span>}
       </span>
     </motion.button>
   );
@@ -243,7 +243,7 @@ export function RingView() {
           <h2 className="title m-0 text-lg text-taxi">Your trades</h2>
           {state.trades.length === 0 && (
             <p className="m-0 border border-dashed border-brass/70 p-3 text-[0.875rem]">
-              Nothing to decide. A trade slip appears here when the Setup Hunter finds a complete setup and the Risk Guard allows it.
+              Nothing to decide. A trade slip appears here when the Setup Hunter finds a complete setup and the Risk Guard allows it. For frequent demo trades, open Strategies.
               {state.removed > 0 && ` ${state.removed} stocks were filtered out on this candle.`}
             </p>
           )}
@@ -294,7 +294,12 @@ function NowLine() {
     : replay && !state.replay.playing ? "No trade right now. Press Next setup to jump to one, or Play to watch the day."
     : "Watching the 10 picked stocks. A slip appears on the right when a setup is complete.";
   return (
-    <p data-testid="now" aria-live="polite" className={`m-0 flex-none px-3 py-1 text-[0.95rem] ${pending.length && !state.auto ? "bg-taxi font-semibold text-ink" : "bg-[#0a1c17] text-cream"}`}>
+    <p data-testid="now" aria-live="polite" className={`m-0 flex-none px-3 py-0.5 text-[0.95rem] ${pending.length && !state.auto ? "bg-taxi font-semibold text-ink" : "bg-[#0a1c17] text-cream"}`}>
+      {state.strategy === "momentum" && (
+        <Link to="/market" className="mr-2 inline-block rounded-sm bg-signal px-1.5 font-bold text-ink no-underline" title="Frequent dummy trades for demonstration. Not counted in your results. Click to change.">
+          DEMO STRATEGY · not counted
+        </Link>
+      )}
       <span className="mr-2 font-slip">Now:</span>{text}
     </p>
   );

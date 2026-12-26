@@ -10,6 +10,8 @@ import time
 
 from . import settings
 from .agents.desk import Desk, EntryBlocked
+from .agents.desk import STRATEGIES
+from .agents.news import NewsReader, yahoo_headlines
 from .agents.review import Reviewer
 from .clock import BAR, BARS_PER_DAY, IST, from_ts, market_status, now_ist, session_open_ts
 from .data.angel import AngelProvider, AngelSession, Instruments
@@ -72,6 +74,8 @@ class Runtime:
         self.db.put("destination", "PAPER")
 
         self.reviewer = Reviewer(self.db, env=settings.read_env)
+        self.news = NewsReader(None if self.offline or provider is not None else yahoo_headlines)
+        self.market = {"running": "", "done": 0, "total": 0, "results": self.db.get("market_results") or {}, "error": ""}
         self.broker = AngelOneBroker(self.session, self.instruments, self._closed_locks)
         self.desk = self._make_desk(provider or self.replay_store)
         self.broker.tag_prefix = self.desk.oms.tag_prefix
@@ -95,7 +99,7 @@ class Runtime:
         return params
 
     def _make_desk(self, provider) -> Desk:
-        desk = Desk(self.db, provider, self.universe, self.params, self.hub, self.reviewer, live_broker=self.broker)
+        desk = Desk(self.db, provider, self.universe, self.params, self.hub, self.reviewer, live_broker=self.broker, news=self.news)
         desk.universe_name = self.universe_name
         desk.locks_fn = self._closed_locks
         return desk
@@ -433,6 +437,8 @@ class Runtime:
 
     def set_destination(self, destination: str) -> None:
         if destination == "BROKER":
+            if self.desk.strategy != "sweep":
+                raise EntryBlocked("Switch off the demo strategy first")
             closed = self._closed_locks()
             if closed:
                 raise EntryBlocked("Locked: " + "; ".join(closed))
@@ -550,6 +556,72 @@ class Runtime:
     def cancel_backtest(self) -> None:
         self._cancel_backtest.set()
 
+    # ------------------------------------------------------------------ strategy market place
+    def activate_strategy(self, name: str) -> None:
+        if name not in STRATEGIES:
+            raise EntryBlocked("Unknown strategy")
+        if name != "sweep" and (self.desk.destination != "PAPER" or self.source == "live"):
+            raise EntryBlocked("The demo strategy works only with paper trading on replay or delayed data")
+        with self.lock, self.desk.lock:
+            if name == self.desk.strategy:
+                return
+            for trade in self.desk.active_trades():
+                if trade.state in ("PENDING", "WORKING"):
+                    self.desk.oms.drop(trade.id, "CANCELLED", "strategy changed", self.desk.t)
+            self.desk.set_auto(False, "strategy changed")
+            self.db.put("strategy", name)
+            if self.desk.day:
+                self.desk.look(self.desk.day, self.desk.t)
+        self.push()
+
+    def strategies(self) -> dict:
+        trades = self.db.trades()
+        capital = self.params.risk.capital
+        cards = []
+        for name in STRATEGIES:
+            mine = [t for t in trades if (t.fixture if name == "momentum" else not t.fixture)]
+            cards.append({
+                "id": name,
+                "stats": metrics.summarise(mine, capital, demo=name == "momentum"),
+                "open": [self.trade_view(t) for t in mine if t.state in ("WORKING", "OPEN")],
+                "recent": [self.trade_view(t) for t in reversed(mine) if t.state == "CLOSED"][:12],
+                "replay": self.market["results"].get(name),
+            })
+        return {"active": self.desk.strategy, "cards": cards, "running": self.market["running"],
+                "done": self.market["done"], "total": self.market["total"], "error": self.market["error"]}
+
+    def test_strategy(self, name: str) -> None:
+        """Run one strategy over the latest replay sessions, in a scratch database."""
+        if name not in STRATEGIES:
+            raise EntryBlocked("Unknown strategy")
+        if self.market["running"]:
+            raise EntryBlocked("A strategy test is already running")
+        provider = self.fixed_provider or self.synthetic or self.replay_store
+        days = provider.sessions()
+        universe = self.universe_name
+        if not days or (not self.ready[universe]["ready"] and self.source != "live"):
+            raise EntryBlocked("Price data is still loading")
+        days = sorted(days)[-5:]
+        params = self.params.model_copy(deep=True)
+        self.market.update(running=name, done=0, total=len(days), error="")
+
+        def progress(done, total, trades):
+            self.market.update(done=done, total=total)
+
+        def run():
+            try:
+                result = run_backtest(provider, self.universe, universe, params, days[0], days[-1],
+                                      params.strategy.auto_score, progress, self._stop.is_set, strategy=name)
+                self.market["results"][name] = result
+                self.db.put("market_results", self.market["results"])
+            except Exception as exc:
+                log.exception("strategy test failed")
+                self.market["error"] = str(exc)[:200]
+            finally:
+                self.market["running"] = ""
+
+        threading.Thread(target=run, daemon=True, name="strategy-test").start()
+
     # ------------------------------------------------------------------ views
     def trade_view(self, t: Trade) -> dict:
         setup, review = json.loads(t.setup or "{}"), json.loads(t.review or "{}")
@@ -558,7 +630,8 @@ class Runtime:
         unrealised = (direction(t) * (t.last_price_paise - t.entry_fill_paise) * t.open_qty) if t.state == "OPEN" else 0
         return {
             "id": t.id, "symbol": t.symbol, "sector": t.sector, "side": t.side, "state": t.state, "mode": t.mode,
-            "destination": t.destination, "badge": t.badge, "fixture": t.fixture, "date": t.session_date,
+            "destination": t.destination, "badge": t.badge, "fixture": t.fixture, "demo": setup.get("level_kind") == "demo",
+            "news": setup.get("news"), "news_points": setup.get("news_points", 0), "date": t.session_date,
             "qty": t.qty, "filled_qty": t.filled_qty, "open_qty": t.open_qty,
             "entry": t.entry_paise / 100, "stop": t.stop_paise / 100, "live_stop": t.live_stop_paise / 100,
             "t1": t.t1_paise / 100, "t2": t.t2_paise / 100, "t3": t.t3_paise / 100, "split": json.loads(t.split or "[]"),
@@ -607,7 +680,7 @@ class Runtime:
         nifty = provider.index_change(desk.day, desk.t) if desk.day else None
         kill_results = self.db.get("kill_results") or []
         return {
-            "badge": provider.badge, "source": self.source, "fixture": provider.fixture,
+            "badge": provider.badge, "strategy": desk.strategy, "source": self.source, "fixture": provider.fixture,
             "data_ts": desk.t, "market_status": market_status(), "stale": desk.stale(),
             "booting": self.booting, "message": self.message, "nifty_change": nifty,
             "universe": desk.universe_name, "universes": self.ready,

@@ -19,6 +19,7 @@ const KhataView = lazy(() => import("./views/KhataView"));
 const RecordRoom = lazy(() => import("./views/RecordRoom"));
 const TrunkCall = lazy(() => import("./views/TrunkCall"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
+const MarketView = lazy(() => import("./views/MarketView"));
 
 function CursorGlow() {
   const ref = useRef<HTMLDivElement>(null);
@@ -112,6 +113,7 @@ export default function App() {
                       <Route path="/records" element={<RecordRoom />} />
                       <Route path="/trunk" element={<TrunkCall />} />
                       <Route path="/settings" element={<SettingsView />} />
+                      <Route path="/market" element={<MarketView />} />
                       <Route path="*" element={<RingView />} />
                     </Routes>
                   </Suspense>

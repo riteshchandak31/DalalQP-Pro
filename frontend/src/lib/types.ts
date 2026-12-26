@@ -11,7 +11,7 @@ export interface Review {
 
 export interface Trade {
   id: number; symbol: string; sector: string; side: Side; state: TradeState; mode: string; destination: "PAPER" | "BROKER";
-  badge: string; fixture: boolean; date: string; qty: number; filled_qty: number; open_qty: number;
+  badge: string; fixture: boolean; demo: boolean; news: News | null; news_points: number; date: string; qty: number; filled_qty: number; open_qty: number;
   entry: number; stop: number; live_stop: number; t1: number; t2: number; t3: number; split: number[];
   risk: number; costs_estimate: number; score: number; parts: Record<string, number>; level: string; review: Review;
   created_ts: number; expiry_ts: number; seconds_left: number; fill: number; exit: number; gross: number; cost: number;
@@ -41,7 +41,7 @@ export interface AppState {
   kill: { on: boolean; results: CloseResult[] };
   auto: boolean; auto_score: number; destination: "PAPER" | "BROKER"; halted: boolean; locks: Lock[];
   lists: { gainers: Row[]; losers: Row[] }; removed: number; river: Flow[]; trades: Trade[]; recent: Trade[];
-  day_pnl: number; agents: Record<string, AgentEvent>; intro: { opening: boolean; support: boolean; tour: boolean };
+  strategy: string; day_pnl: number; agents: Record<string, AgentEvent>; intro: { opening: boolean; support: boolean; tour: boolean };
   limits: Record<string, number>;
 }
 
@@ -96,3 +96,11 @@ export interface Links {
   creator: string; brand: string; youtube: string; instagram: string; angel_keys: string; angel_totp: string;
   deepseek_keys: string;
 }
+
+export interface Headline { title: string; publisher: string; ts: number; score: number }
+export interface News { symbol: string; sentiment: number; headlines: Headline[]; source: "YAHOO" | "DEMO" | "NONE" }
+export interface StrategyCard {
+  id: "sweep" | "momentum"; stats: Stats; open: Trade[]; recent: Trade[];
+  replay: { start: string; end: string; stats: Stats } | null;
+}
+export interface Market { active: string; cards: StrategyCard[]; running: string; done: number; total: number; error: string }

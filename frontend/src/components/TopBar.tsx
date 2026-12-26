@@ -1,4 +1,4 @@
-import { BookOpen, Command, Disc, FlaskConical, Phone, Settings2, StickyNote, Volume2, VolumeX, Waves, CandlestickChart, Power } from "lucide-react";
+import { BookOpen, Command, Disc, FlaskConical, Phone, Settings2, StickyNote, Volume2, VolumeX, Waves, CandlestickChart, Power, Store } from "lucide-react";
 import { NavLink } from "react-router";
 import { stampIST } from "../lib/format";
 import { useStore } from "../lib/store";
@@ -12,6 +12,7 @@ export const ROOMS = [
   { to: "/records", label: "Records", icon: FlaskConical },
   { to: "/trunk", label: "Trunk Call", icon: Phone },
   { to: "/settings", label: "Settings", icon: Settings2 },
+  { to: "/market", label: "Strategies", icon: Store },
 ];
 
 const BADGE: Record<string, string> = {

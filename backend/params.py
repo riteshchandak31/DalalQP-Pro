@@ -36,6 +36,7 @@ class StrategyParams(BaseModel):
     square_off: str = "15:15"
     show_score: int = Field(60, ge=0, le=100)
     auto_score: int = Field(75, ge=0, le=100)
+    news_weight: int = Field(10, ge=0, le=25)  # most points news can add to or take from a score
 
 
 class ScannerParams(BaseModel):

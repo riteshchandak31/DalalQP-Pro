@@ -53,6 +53,12 @@ A level counts only while untouched: if price has already traded through it, it 
 
 60 or more is shown as a slip. Automation needs 75 or more.
 
+## News
+After a setup is found, recent headlines can add or take up to 10 points (news that agrees with the trade adds). The adjusted score decides whether the slip is shown and whether automation may take it. News never changes entry, stop, targets or quantity.
+
+## Demo Momentum
+A separate dummy strategy ([backend/engine/momentum.py](../backend/engine/momentum.py)) for demonstrations: a picked stock whose last candle moved its way, with a 0.4% stop and looser risk limits. It is not a tested edge and its trades never count in results.
+
 ## Managing the trade
 - Quantity comes from risk: 0.5% of capital per trade, capped at 25% of capital in one position.
 - Exits are split 50% at T1, 30% at T2, 20% at T3. Under 5 shares, one exit at 2R.

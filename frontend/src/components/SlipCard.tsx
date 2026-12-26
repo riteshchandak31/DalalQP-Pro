@@ -49,7 +49,12 @@ export function SlipCard({ trade: t, compact }: { trade: Trade; compact?: boolea
         <dt>At risk</dt><dd className="m-0 text-right">{rupees(t.risk)}</dd>
         <dt>Costs≈</dt><dd className="m-0 text-right">{rupees(t.costs_estimate)}</dd>
       </dl>
-      <p className="m-0 mt-1">Setup score <strong className="num">{t.score}</strong> of 100 · {t.level} sweep</p>
+      <p className="m-0 mt-1">Setup score <strong className="num">{t.score}</strong> of 100 · {t.demo ? t.level : `${t.level} sweep`}</p>
+      {t.news && t.news.headlines.length > 0 && (
+        <p className="m-0 mt-1" data-testid="slip-news">
+          <strong>News {t.news_points > 0 ? `helps this ${t.side === "LONG" ? "buy" : "short"} (+${t.news_points})` : t.news_points < 0 ? `is against it (${t.news_points})` : "is neutral"}:</strong> {t.news.headlines[0].title}
+        </p>
+      )}
       {!compact && (
         <p className="num m-0 text-[0.875rem]">
           {Object.entries(t.parts).map(([k, v]) => `${k} ${v}`).join(" · ")}
@@ -87,7 +92,7 @@ export function SlipCard({ trade: t, compact }: { trade: Trade; compact?: boolea
           {t.state === "CLOSED" ? <strong className={`num ${tone(t.net)}`}>net {signed(t.net)}</strong> : <span>{t.reason}</span>}
         </div>
       )}
-      {(t.fixture || t.destination === "BROKER") && <p className="m-0 mt-1 font-bold text-oxblood">{t.fixture ? "TEST FIXTURE" : "REAL MONEY"}</p>}
+      {(t.fixture || t.destination === "BROKER") && <p className="m-0 mt-1 font-bold text-oxblood">{t.demo ? "DEMO TRADE: not counted in your results" : t.fixture ? "TEST FIXTURE" : "REAL MONEY"}</p>}
     </div>
   );
 

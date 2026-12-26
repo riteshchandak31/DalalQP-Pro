@@ -9,8 +9,10 @@ def counted(t: Trade) -> bool:
     return t.state == "CLOSED" and not t.fixture and t.badge != "SYNTHETIC"
 
 
-def summarise(trades: list[Trade], capital: float) -> dict:
-    closed = sorted((t for t in trades if counted(t)), key=lambda t: (t.session_date, t.closed_ts, t.id))
+def summarise(trades: list[Trade], capital: float, demo: bool = False) -> dict:
+    """`demo` summarises demo-strategy trades on their own; they are never mixed into real results."""
+    keep = (lambda t: t.state == "CLOSED" and t.fixture) if demo else counted
+    closed = sorted((t for t in trades if keep(t)), key=lambda t: (t.session_date, t.closed_ts, t.id))
     wins = [t for t in closed if t.net_paise > 0]
     losses = [t for t in closed if t.net_paise < 0]
     gain, pain = sum(t.net_paise for t in wins), -sum(t.net_paise for t in losses)

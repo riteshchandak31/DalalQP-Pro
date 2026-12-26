@@ -186,7 +186,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after { animation: none !im
 /* ---------- the desk pipeline ---------- */
 .pipeline { background: rgb(23 17 13 / 0.72); border-bottom: 1px solid rgb(198 146 59 / 0.6); flex: none; font-size: 0.875rem; }
 .agent {
-  position: relative; flex: 1 1 0; min-width: 10.5rem; overflow: hidden; cursor: pointer; text-align: left;
+  position: relative; flex: 1 1 0; min-width: 9.4rem; overflow: hidden; cursor: pointer; text-align: left;
   display: flex; flex-direction: column; gap: 0.2rem; padding: 0.3rem 0.5rem;
   background: linear-gradient(#143329, #0a1c17); color: var(--color-cream);
   border: 1px solid rgb(198 146 59 / 0.55); border-top: 3px solid var(--edge, #4d5f57); border-radius: 5px;
@@ -216,3 +216,9 @@ html.reduce *, html.reduce *::before, html.reduce *::after { animation: none !im
 /* rings leaving the source of the river */
 .ripple { position: absolute; inset: -6px; border: 2px solid var(--color-brass); border-radius: 8px; opacity: 0; pointer-events: none; animation: ripple 2.8s ease-out infinite; }
 @keyframes ripple { 0% { transform: scale(0.96); opacity: 0.8; } 100% { transform: scale(1.35, 1.6); opacity: 0; } }
+@media (max-width: 1500px) and (min-width: 1024px) {
+  .agent { min-width: 8.1rem; padding-inline: 0.35rem; }
+  .agent-icon { display: none; }
+  .pipe { width: 0.7rem; }
+  .you { min-width: 5.6rem; padding-inline: 0.25rem; }
+}

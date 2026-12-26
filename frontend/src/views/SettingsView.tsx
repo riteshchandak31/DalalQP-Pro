@@ -16,7 +16,7 @@ const LABELS: Record<keyof Params, Record<string, string>> = {
     fvg_min_atr: "Gap at least × ATR", fib_low: "Fibonacci zone from", fib_high: "Fibonacci zone to", entry_expiry: "Entry expires after candles",
     stop_buffer_pct: "Stop buffer %", stop_buffer_atr: "Stop buffer × ATR", stop_min_pct: "Stop distance at least %", stop_max_pct: "Stop distance at most %",
     t1_r: "Target 1 (R)", t2_r: "Target 2 (R)", t3_r: "Target 3 (R)", no_entry_before: "No entry before", no_entry_after: "No entry after",
-    square_off: "Close everything at", show_score: "Show setups scoring", auto_score: "Automation needs score",
+    square_off: "Close everything at", show_score: "Show setups scoring", auto_score: "Automation needs score", news_weight: "News weight (points)",
   },
   scanner: { min_price: "Minimum price ₹", min_turnover_cr: "Minimum turnover ₹ crore", top_n: "Picks per side", keep_rank: "Keep while inside top", relvol_sessions: "Sessions for relative volume" },
   risk: {

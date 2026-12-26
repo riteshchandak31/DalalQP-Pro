@@ -1,4 +1,4 @@
-"""Typed events for the seven desk members, fanned out over WebSocket from any thread."""
+"""Typed events for the eight desk members, fanned out over WebSocket from any thread."""
 from __future__ import annotations
 
 import asyncio
@@ -10,7 +10,7 @@ from typing import Any
 
 log = logging.getLogger("dalal.events")
 
-AGENTS = ["Price Feed", "Stock Picker", "Chart Marker", "Setup Hunter", "Second Opinion", "Risk Guard", "Order Desk"]
+AGENTS = ["Price Feed", "Stock Picker", "News Reader", "Chart Marker", "Setup Hunter", "Second Opinion", "Risk Guard", "Order Desk"]
 
 
 class EventHub:

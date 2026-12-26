@@ -29,6 +29,23 @@ The bar at the bottom picks a past session and plays it candle by candle. **Next
 
 Every screen says what you are looking at: **REPLAY**, **DELAYED**, **LIVE** or **SYNTHETIC**, with the time in IST. SYNTHETIC means there was no internet and no saved data: the prices are made up and never count in your results.
 
+## The desk
+Eight steps run left to right above the river, and each lights up only when it has really acted:
+
+Price Feed → Stock Picker → News Reader → Chart Marker → Setup Hunter → Second Opinion → Risk Guard → **You** → Order Desk
+
+Only Second Opinion can use AI. The others follow written rules.
+
+## News
+The News Reader scores recent Yahoo headlines with a word list and adds or takes up to 10 points from a setup's score (**Settings → News weight**). Headlines newer than the time on screen are ignored. Yahoo only serves recent news, so replays of older sessions usually have none. Backtests of the 1992 Sweep do not use news.
+
+## Strategies and demo trades
+**Strategies** lets you choose what the desk follows, and shows each strategy's profits and losses.
+- **The 1992 Sweep:** the real rules. It trades rarely.
+- **Demo Momentum:** a dummy strategy that trades often, for demonstrations. It may show made-up headlines marked "(demo)". Its trades are labelled **DEMO**, can never reach a broker, and are left out of your results. In testing it **lost money**, mostly to costs.
+
+To watch trades happen: choose Demo Momentum, switch automation on, and press **Play**.
+
 ## Approval
 A complete setup appears as a trade slip with quantity, entry, stop, targets, money at risk, costs and a countdown. **Approve** places a paper order. **Tear up** discards it. If you do nothing, it expires.
 
@@ -80,7 +97,7 @@ Then choose **BROKER (real money)**. The frame turns red. Automation in live mod
 Check the rules that apply to you for API and algorithmic trading with your broker before using it.
 
 ## Keyboard
-`1` to `7` rooms · `Space` play/pause · `→` step · `J` next setup · `R` recording mode · `M` sound · `T` tour · `Ctrl/Cmd + K` commands · `?` all shortcuts
+`1` to `8` rooms · `Space` play/pause · `→` step · `J` next setup · `R` recording mode · `M` sound · `T` tour · `Ctrl/Cmd + K` commands · `?` all shortcuts
 
 ## Common problems
 | Problem | What to do |

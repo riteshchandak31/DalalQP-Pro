@@ -44,7 +44,7 @@ const water = /* glsl */ `
     vColor = mix(c.rgb, vec3(1.0, 0.76, 0.16), pulse);
     vT = aT; vSide = aSide; vRow = aRow; vSpeed = d.y;
     // the ten picked streams are full water; the rest of the market is a faint trickle
-    vAlpha = step(0.001, d.x) * dim * (aRow < 9.5 ? 0.34 : 0.1) + pulse * 0.7;
+    vAlpha = step(0.001, d.x) * dim * (aRow < 9.5 ? 0.62 : 0.2) + pulse * 0.7;
     gl_Position = projectionMatrix * viewMatrix * vec4(p.x - uSize.x * 0.5, uSize.y * 0.5 - p.y, 0.0, 1.0);
   }
 `;

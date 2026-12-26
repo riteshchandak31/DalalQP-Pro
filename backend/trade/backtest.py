@@ -23,10 +23,11 @@ def label_run(history: list[dict], start: str, end: str, fingerprint: str) -> tu
 
 
 def run_backtest(provider: MarketDataProvider, universe, universe_name: str, params: AppParams, start: str, end: str,
-                 min_score: int, progress=None, should_stop=lambda: False) -> dict:
+                 min_score: int, progress=None, should_stop=lambda: False, strategy: str = "sweep") -> dict:
     started = time.time()
     days = [d for d in provider.sessions() if start <= d <= end]
     db = Database(None)
+    db.put("strategy", strategy)
     params = params.model_copy(deep=True)
     params.strategy.auto_score = min_score
     params.strategy.show_score = min(params.strategy.show_score, min_score)
@@ -51,11 +52,12 @@ def run_backtest(provider: MarketDataProvider, universe, universe_name: str, par
         if progress:
             progress(i + 1, len(days), len(db.trades(Trade.state == "CLOSED")))
     trades = db.trades(Trade.state == "CLOSED")
-    stats = summarise(trades, params.risk.capital)
+    demo = strategy == "momentum"
+    stats = summarise(trades, params.risk.capital, demo)
     return {
         "start": days[0] if days else start, "end": days[max(done - 1, 0)] if days else end, "sessions": done,
         "universe": universe_name, "min_score": min_score, "fingerprint": params.fingerprint(),
-        "stats": stats, "elapsed_s": round(time.time() - started, 1),
+        "strategy": strategy, "demo": demo, "stats": stats, "elapsed_s": round(time.time() - started, 1),
         "badge": provider.badge,
         "excluded": bool(provider.synthetic or provider.fixture),
         "warning": (f"Only {stats['trades']} trades. Fewer than 100 is too few to judge any strategy."

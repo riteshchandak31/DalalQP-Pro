@@ -1,17 +1,18 @@
 import { AnimatePresence } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Calculator, ListOrdered, PencilRuler, Radio, Send, ShieldCheck, Target, User } from "lucide-react";
+import { Bot, Calculator, ListOrdered, Newspaper, PencilRuler, Radio, Send, ShieldCheck, Target, User } from "lucide-react";
 import { Fragment } from "react";
 import { get } from "../lib/api";
 import { hhmmss } from "../lib/format";
 import { useStore } from "../lib/store";
-import type { AgentEvent } from "../lib/types";
+import type { AgentEvent, News } from "../lib/types";
 import { Modal } from "./Modal";
 
 // In pipeline order. Only Second Opinion can use AI; the others are fixed rules.
 export const DESK = [
   { name: "Price Feed", icon: Radio, does: "Gets prices", job: "Fetches prices and checks their freshness" },
   { name: "Stock Picker", icon: ListOrdered, does: "Picks 10 stocks", job: "Ranks the market and picks the strongest 5 and weakest 5" },
+  { name: "News Reader", icon: Newspaper, does: "Reads headlines", job: "Scores recent headlines; good or bad news raises or lowers a setup score" },
   { name: "Chart Marker", icon: PencilRuler, does: "Draws levels", job: "Marks levels, fair value gaps and Fibonacci zones" },
   { name: "Setup Hunter", icon: Target, does: "Finds the trade", job: "Finds sweeps and confirms complete setups" },
   { name: "Second Opinion", icon: Bot, does: "Reviews it", job: "Second opinion: AI if a key is set, otherwise written rules" },
@@ -24,7 +25,7 @@ const TONE: Record<string, "done" | "warn" | "stop" | "idle"> = {
 };
 const TAG = { done: "Done", warn: "Note", stop: "Blocked", idle: "Waiting" };
 
-/** The seven desk members as one left-to-right flow, with the user's decision where it happens. */
+/** The eight desk members as one left-to-right flow, with the user's decision where it happens. */
 export function DeskBar() {
   const state = useStore((s) => s.state);
   const set = useStore((s) => s.set);
@@ -61,7 +62,7 @@ export function DeskBar() {
                 <span className="truncate font-semibold text-cream">{m.name}</span>
               </span>
               <span className="flex w-full items-baseline gap-1.5">
-                <span className="agent-tag">{e ? TAG[tone] : "Waiting"}</span>
+                <span className="agent-tag">{!e ? "Waiting" : m.name === "Second Opinion" && tone !== "idle" ? (tone === "stop" ? "Says skip" : "Says take") : TAG[tone]}</span>
                 <span className="truncate text-cream/85" title={e?.summary}>{e?.summary ?? m.does}</span>
               </span>
             </button>
@@ -99,6 +100,15 @@ export function DeskDrawer() {
               {Array.isArray(latest.data.reasons) && <ul className="mb-0">{(latest.data.reasons as string[]).map((r) => <li key={r}>{r}</li>)}</ul>}
               {typeof latest.data.plain_english === "string" && <p className="mb-0">{latest.data.plain_english}</p>}
               {typeof latest.data.main_risk === "string" && <p className="mb-0"><strong>Main risk:</strong> {latest.data.main_risk}</p>}
+              {Array.isArray(latest.data.items) && (
+                <ul className="mb-0 pl-4">
+                  {(latest.data.items as News[]).flatMap((n) => n.headlines.map((h) => (
+                    <li key={n.symbol + h.title}>
+                      <strong>{n.symbol}</strong> {h.score > 0 ? "▲ good" : h.score < 0 ? "▼ bad" : "• neutral"}: {h.title} <em>({h.publisher})</em>
+                    </li>
+                  )))}
+                </ul>
+              )}
               {typeof latest.data.source === "string" && <p className="mb-0"><span className="stamp">{latest.data.source}</span></p>}
             </div>
           ) : (

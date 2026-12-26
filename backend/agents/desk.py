@@ -1,4 +1,4 @@
-"""The desk pipeline: Price Feed, Stock Picker, Chart Marker, Setup Hunter, Second Opinion, Risk Guard, Order Desk.
+"""The desk pipeline: Price Feed, Stock Picker, News Reader, Chart Marker, Setup Hunter, Second Opinion, Risk Guard, Order Desk.
 
 One Desk drives replay, delayed, live, paper and backtest. Each call to `process(day, t)` uses only
 candles closed at or before t.
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 import threading
 import time
 import uuid
@@ -14,7 +15,7 @@ import uuid
 from ..clock import BAR, hhmm, minute_of_day, minutes
 from ..data.base import INDEX, MarketDataProvider
 from ..db import Database, Trade
-from ..engine import scanner
+from ..engine import momentum, scanner
 from ..engine.strategy import analyze
 from ..events import EventHub
 from ..money import to_paise
@@ -22,17 +23,25 @@ from ..params import AppParams
 from ..trade import risk
 from ..trade.broker import LIVE_STATUSES, BrokerAdapter, BrokerOrder, OrderReq, PaperBroker
 from ..trade.oms import ACTIVE, EntryBlocked, OrderManager, direction, split_quantity
+from .news import NewsReader, adjustment
 from .review import Reviewer
 
 log = logging.getLogger("dalal.desk")
 STALE_SECONDS = 15
+STRATEGIES = ("sweep", "momentum")
+DEMO_WAITING = 3  # demo slips or orders allowed to wait at once
+
+
+def is_demo(trade: Trade) -> bool:
+    return json.loads(trade.setup or "{}").get("level_kind") == "demo"
 
 
 class Desk:
     def __init__(self, db: Database, provider: MarketDataProvider, universe, params: AppParams, hub: EventHub,
-                 reviewer: Reviewer, live_broker: BrokerAdapter | None = None):
+                 reviewer: Reviewer, live_broker: BrokerAdapter | None = None, news: NewsReader | None = None):
         self.db, self.provider, self.universe, self.hub, self.reviewer = db, provider, universe, hub, reviewer
         self.params = params
+        self.news = news or NewsReader()
         self.universe_name = "NIFTY50"
         self.lock = threading.RLock()
         self.paper = PaperBroker(lambda: self.params.risk.slippage_pct, lambda: self.params.risk.capital)
@@ -91,6 +100,10 @@ class Desk:
             self.db.put("auto", on)
             self.hub.agent("Risk Guard", "info", f"Automation {'on' if on else 'off'}{': ' + why if why else ''}")
 
+    @property
+    def strategy(self) -> str:
+        return self.db.get("strategy", "sweep")
+
     def halted(self) -> bool:
         return self.db.get("halted") == f"{self.run_id}|{self.day}"
 
@@ -108,6 +121,8 @@ class Desk:
         """Last check before any entry order leaves the app."""
         if self.killed:
             return "The kill switch is on"
+        if trade.destination == "BROKER" and is_demo(trade):
+            return "Demo trades can never go to a real broker"
         if trade.destination == "BROKER":
             closed = self.locks_fn()
             if closed:
@@ -163,7 +178,7 @@ class Desk:
             if trade.state == "PENDING":
                 touched = candle is not None and ((candle[2] * 100 < trade.entry_paise) if sign > 0
                                                   else (candle[1] * 100 > trade.entry_paise))
-                if t >= trade.expiry_ts or t > trade.created_ts and (broke or touched):
+                if t >= trade.expiry_ts or t > trade.created_ts and (broke or touched and not is_demo(trade)):
                     why = "expired" if t >= trade.expiry_ts else "sweep level broke" if broke else "price passed the entry"
                     self.oms.drop(trade.id, "EXPIRED", why, t)
                 continue
@@ -180,7 +195,8 @@ class Desk:
 
         if minute_of_day(t) >= minutes(s.square_off) and self.active_trades():
             self.close_all("time exit", t)
-        if not self.halted() and risk.daily_loss_hit(self.day_trades(), self.params.risk):
+        demo = self.strategy == "momentum"
+        if not self.halted() and risk.daily_loss_hit(self.risk_trades(demo), self.risk_params(demo)):
             self.db.put("halted", f"{self.run_id}|{self.day}")
             for trade in self.active_trades():
                 if trade.state in ("PENDING", "WORKING"):
@@ -243,18 +259,62 @@ class Desk:
         self.hub.agent("Setup Hunter", "done", f"{len(ready)} complete setup{'s' if len(ready) != 1 else ''}"
                        if ready else "No complete setup on this candle",
                        data={"symbols": [q.symbol for q, _ in ready]}, started=started)
+        self.read_news([q for q, _ in picks], t)
         if not act:
+            return
+        if self.strategy == "momentum":
+            self._hunt_demo(picks, day, t)
             return
         for q, result in sorted(ready, key=lambda x: -x[1].setup.score):
             self.consider(q, result, day, t)
 
+    def read_news(self, quotes: list, t: int) -> None:
+        """News Reader: headlines for the picked stocks, as of the clock on screen."""
+        started = time.perf_counter()
+        demo = self.strategy == "momentum"
+        items = [self.news.read(q.symbol, t, demo) for q in quotes]
+        found = [n for n in items if n["headlines"]]
+        summary = (f"{'DEMO ' if demo and any(n['source'] == 'DEMO' for n in found) else ''}headlines on {len(found)} of {len(items)} stocks"
+                   if found else "No headlines before this time")
+        self.hub.agent("News Reader", "done", summary[0].upper() + summary[1:], data={"items": found}, started=started)
+
+    def _hunt_demo(self, picks: list, day: str, t: int) -> None:
+        """At most one new demo signal per candle, so slips arrive steadily rather than in a heap."""
+        if self.destination != "PAPER" or self.provider.badge == "LIVE":
+            return
+        busy = self.active_trades()
+        if sum(1 for x in busy if x.state in ("PENDING", "WORKING")) >= DEMO_WAITING:
+            return
+        held = {x.symbol for x in busy}
+        start = (t // BAR) % len(picks)  # rotate, so longs and shorts both appear
+        for q, side in picks[start:] + picks[:start]:
+            if q.symbol in held:
+                continue
+            setup = momentum.signal(self.provider.candles(q.symbol, t), side, self.provider.tick_size(q.symbol))
+            if setup is None:
+                continue
+            result = replace(self.analyses[q.symbol], setup=setup) if q.symbol in self.analyses else None
+            if result and self.consider(q, result, day, t):
+                return
+
     def consider(self, q, result, day: str, t: int) -> Trade | None:
         u = result.setup
+        demo = u.level_kind == "demo"
+        news = self.news.read(q.symbol, t, demo)
+        adj = adjustment(news["sentiment"], u.side, self.params.strategy.news_weight)
+        if adj:
+            u = replace(u, score=max(0, min(100, u.score + adj)), parts={**u.parts, "news": adj})
         key = f"{self.run_id}|{day}|{q.symbol}|{u.side}|{u.sweep_ts}"
         if self.db.trades(Trade.key == key):
             return None
         if self.killed or self.halted():
             self.vetoes[q.symbol] = "The kill switch is on" if self.killed else "Daily loss limit reached"
+            return None
+        if not demo and u.score < self.params.strategy.show_score:
+            why = f"News is against this trade ({adj:+d} points)"
+            if self.vetoes.get(q.symbol) != why:
+                self.vetoes[q.symbol] = why
+                self.hub.agent("News Reader", "veto", f"{q.symbol}: {why}", q.symbol, {"items": [news]})
             return None
         sector = self.universe.sector(q.symbol)
         capital = None
@@ -266,7 +326,7 @@ class Desk:
                 self.vetoes[q.symbol] = f"Cannot read broker funds: {exc}"
                 return None
         verdict = risk.evaluate(symbol=q.symbol, sector=sector, entry=u.entry, stop=u.stop, now=t,
-                                day_trades=self.day_trades(), p=self.params.risk, s=self.params.strategy,
+                                day_trades=self.risk_trades(demo), p=self.risk_params(demo), s=self.params.strategy,
                                 stale=self.stale(), capital=capital)
         auto = self.auto
         if auto and u.score < self.params.strategy.auto_score:
@@ -283,7 +343,7 @@ class Desk:
                  "entry": u.entry, "stop": u.stop, "targets": [u.t1, u.t2, u.t3],
                  "stop_distance_pct": round(abs(u.entry - u.stop) / u.entry * 100, 3),
                  "change_pct": round(q.change, 2), "nifty_change_pct": round(self.provider.index_change(day, t) or 0, 2),
-                 "relative_volume": round(q.relvol, 2), "gap_pct": round(q.gap, 2), "time_ist": hhmm(t)}
+                 "relative_volume": round(q.relvol, 2), "news_sentiment": news["sentiment"], "gap_pct": round(q.gap, 2), "time_ist": hhmm(t)}
         review = self.reviewer.review(f"{day}|{q.symbol}|{u.side}|{u.sweep_ts}|{self.params.fingerprint()}", facts)
         self.hub.agent("Second Opinion", "done" if review["decision"] == "APPROVE" else "veto",
                        f"{q.symbol}: {review['decision']} ({review['source']})", q.symbol, review, started=started)
@@ -292,12 +352,12 @@ class Desk:
         single = split[0] == 0
         trade = Trade(
             key=key, run_id=self.run_id, session_date=day, created_ts=t, symbol=q.symbol, sector=sector, side=u.side,
-            destination=destination, badge=self.provider.badge, fixture=self.provider.fixture,
+            destination=destination, badge=self.provider.badge, fixture=self.provider.fixture or demo,
             mode="AUTO" if auto else "APPROVAL", state="PENDING", qty=verdict.qty, split=json.dumps(split),
             entry_paise=to_paise(u.entry), stop_paise=to_paise(u.stop), live_stop_paise=to_paise(u.stop),
             t1_paise=to_paise(u.t1), t2_paise=to_paise(u.t2), t3_paise=to_paise(u.t2 if single else u.t3),
             sweep_paise=to_paise(u.sweep_price), expiry_ts=u.expiry_ts, score=u.score,
-            setup=json.dumps(u.to_dict()), review=json.dumps(review),
+            setup=json.dumps(u.to_dict() | {"news": news, "news_points": adj}), review=json.dumps(review),
             risk_paise=abs(to_paise(u.entry) - to_paise(u.stop)) * verdict.qty, last_price_paise=to_paise(q.price))
         trade = self.db.save(trade)
         self.hub.agent("Risk Guard", "done", f"{q.symbol}: {verdict.qty} shares, risk Rs {trade.risk_paise / 100:,.0f}",
@@ -313,6 +373,18 @@ class Desk:
                 except EntryBlocked as exc:
                     self.oms.drop(trade.id, "REJECTED", str(exc), t)
         return self.db.trade(trade.id)
+
+    def risk_params(self, demo: bool):
+        """Demo trading gets roomier limits so that there is something to watch. Real rules are untouched."""
+        if not demo:
+            return self.params.risk
+        return self.params.risk.model_copy(update={"max_open": 5, "max_per_sector": 5, "max_trades_day": 40,
+                                                   "daily_loss_pct": 5.0, "cooldown_min": 0})
+
+    def risk_trades(self, demo: bool) -> list[Trade]:
+        """Demo trades never use up the limits of real paper trading."""
+        trades = self.day_trades()
+        return trades if demo or self.provider.fixture else [x for x in trades if not x.fixture]
 
     # ------------------------------------------------------------------ user actions
     def approve(self, trade_id: int) -> Trade:
@@ -331,9 +403,10 @@ class Desk:
                 self.oms.drop(trade_id, "EXPIRED", "sweep level broke", self.t)
                 raise EntryBlocked("Price has broken the sweep level, so the setup is void")
             capital = self.live_broker.funds() / 100 if trade.destination == "BROKER" and self.live_broker else None
+            demo = is_demo(trade)
             verdict = risk.evaluate(symbol=trade.symbol, sector=trade.sector, entry=trade.entry_paise / 100,
-                                    stop=trade.stop_paise / 100, now=self.t, day_trades=self.day_trades(),
-                                    p=self.params.risk, s=self.params.strategy, killed=self.killed,
+                                    stop=trade.stop_paise / 100, now=self.t, day_trades=self.risk_trades(demo),
+                                    p=self.risk_params(demo), s=self.params.strategy, killed=self.killed,
                                     halted=self.halted(), stale=self.stale(), exclude_id=trade.id, capital=capital)
             if not verdict.ok:
                 raise EntryBlocked(verdict.reason)

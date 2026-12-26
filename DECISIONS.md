@@ -31,3 +31,10 @@ Choices made where the build prompt was silent, unclear or impractical. The safe
 - `run.py` serves a production build with `vite preview`, not the dev server.
 - Angel's SDK logs request headers and login details on errors, and its socket skips TLS verification. Its logging is silenced and verification is kept on.
 - Prices are rounded with NSE tick bands.
+
+## Added after the first handover (requested)
+- The desk members were renamed to say what they do, and moved into a left-to-right flow above the river.
+- News is scored by a word list, not AI, with a default weight of 10 points. Only headlines older than the clock on screen are used.
+- "Dummy trades" are a separate Demo Momentum strategy rather than loosened 1992 Sweep rules, so real results stay honest.
+- Demo trades reuse the test-fixture flag: excluded from statistics and the live lock count, and blocked from any broker.
+- Demo trading has looser limits (5 open, 40 a day, 5% daily loss, no cooldown).
