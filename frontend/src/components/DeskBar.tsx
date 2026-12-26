@@ -1,43 +1,71 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
+import { Bot, Calculator, ListOrdered, PencilRuler, Radio, Send, ShieldCheck, Target, User } from "lucide-react";
+import { Fragment } from "react";
 import { get } from "../lib/api";
 import { hhmmss } from "../lib/format";
 import { useStore } from "../lib/store";
 import type { AgentEvent } from "../lib/types";
 import { Modal } from "./Modal";
 
+// In pipeline order. Only Second Opinion can use AI; the others are fixed rules.
 export const DESK = [
-  { name: "Runner", job: "Fetches prices and checks their freshness" },
-  { name: "Crier", job: "Ranks the market and calls the top 5 and bottom 5" },
-  { name: "Draughtsman", job: "Marks levels, fair value gaps and Fibonacci zones" },
-  { name: "Hound", job: "Finds sweeps and confirms complete setups" },
-  { name: "Old Hand", job: "Second opinion: AI if a key is set, otherwise written rules" },
-  { name: "Muneem", job: "Risk manager; can veto anything" },
-  { name: "Jobber", job: "Sends orders and manages positions" },
+  { name: "Price Feed", icon: Radio, does: "Gets prices", job: "Fetches prices and checks their freshness" },
+  { name: "Stock Picker", icon: ListOrdered, does: "Picks 10 stocks", job: "Ranks the market and picks the strongest 5 and weakest 5" },
+  { name: "Chart Marker", icon: PencilRuler, does: "Draws levels", job: "Marks levels, fair value gaps and Fibonacci zones" },
+  { name: "Setup Hunter", icon: Target, does: "Finds the trade", job: "Finds sweeps and confirms complete setups" },
+  { name: "Second Opinion", icon: Bot, does: "Reviews it", job: "Second opinion: AI if a key is set, otherwise written rules" },
+  { name: "Risk Guard", icon: ShieldCheck, does: "Sizes and limits", job: "Sizes the trade and applies every risk limit; can veto anything" },
+  { name: "Order Desk", icon: Send, does: "Places orders", job: "Sends orders and manages positions" },
 ];
 
-const LAMP: Record<string, string> = { done: "on", filled: "on", closed: "on", placed: "on", info: "amber", warn: "amber", veto: "red", alert: "red", rejected: "red", idle: "" };
+const TONE: Record<string, "done" | "warn" | "stop" | "idle"> = {
+  done: "done", filled: "done", closed: "done", placed: "done", info: "warn", warn: "warn", veto: "stop", alert: "stop", rejected: "stop", idle: "idle",
+};
+const TAG = { done: "Done", warn: "Note", stop: "Blocked", idle: "Waiting" };
 
+/** The seven desk members as one left-to-right flow, with the user's decision where it happens. */
 export function DeskBar() {
-  const agents = useStore((s) => s.state?.agents);
+  const state = useStore((s) => s.state);
   const set = useStore((s) => s.set);
+  const waiting = state?.trades.filter((t) => t.state === "PENDING").length ?? 0;
   return (
-    <div data-tour="desk" className="flex gap-1.5 overflow-x-auto px-2 py-1.5" aria-label="The desk">
-      {DESK.map((m) => {
-        const e: AgentEvent | undefined = agents?.[m.name];
+    <div data-tour="desk" className="pipeline flex items-stretch overflow-x-auto px-2 pb-1.5 pt-2" aria-label="The desk, in the order it works">
+      {DESK.map((m, i) => {
+        const e: AgentEvent | undefined = state?.agents?.[m.name];
+        const tone = e ? TONE[e.status] ?? "done" : "idle";
+        const Icon = m.icon;
+        const delay = { animationDelay: `${i * 140}ms` };
         return (
-          <button key={m.name} type="button" onClick={() => set({ drawer: m.name })}
-            className="board relative min-w-[11.5rem] flex-1 cursor-pointer px-2.5 py-1 text-left transition-[filter] duration-200 hover:brightness-125">
-            {/* flashes once for each real event from this member */}
-            <motion.span key={e?.timestamp ?? 0} className="pointer-events-none absolute inset-0 bg-taxi"
-              initial={{ opacity: e ? 0.35 : 0 }} animate={{ opacity: 0 }} transition={{ duration: 0.45 }} />
-            <span className="flex items-center gap-2">
-              <span className={`lamp ${e ? LAMP[e.status] ?? "on" : ""}`} aria-hidden />
-              <span className="title whitespace-nowrap text-[0.95rem] text-cream">The {m.name}</span>
-              {e && <span className="num ml-auto hidden whitespace-nowrap text-[0.875rem] text-brass min-[1600px]:inline">{e.duration_ms ? `${Math.round(e.duration_ms)} ms` : e.status}</span>}
-            </span>
-            <span className="block truncate text-[0.875rem] text-cream/90">{e?.summary ?? "Waiting"}</span>
-          </button>
+          <Fragment key={m.name}>
+            {m.name === "Order Desk" && (
+              <>
+                <span className="pipe" aria-hidden />
+                <div className={`you ${waiting ? "you-turn" : ""}`} role="status" aria-label={state?.auto ? "Automation decides" : waiting ? "Your turn to approve" : "Your approval step"}>
+                  {state?.auto ? <Calculator size={16} aria-hidden /> : <User size={16} aria-hidden />}
+                  <strong>{state?.auto ? "Auto" : "You"}</strong>
+                  <span>{state?.auto ? "score 75+" : waiting ? `${waiting} to decide` : "approve"}</span>
+                </div>
+              </>
+            )}
+            {i > 0 && (
+              <span className="pipe" aria-hidden>
+                {e && <span key={e.timestamp} className="packet" style={delay} />}
+              </span>
+            )}
+            <button type="button" onClick={() => set({ drawer: m.name })} className={`agent agent-${tone}`}>
+              {/* plays once for each real event from this member, one after another down the line */}
+              {e && <span key={e.timestamp} className="agent-flash" style={delay} aria-hidden />}
+              <span className="flex w-full items-center gap-1.5">
+                <span className="agent-icon" aria-hidden><Icon size={15} /></span>
+                <span className="truncate font-semibold text-cream">{m.name}</span>
+              </span>
+              <span className="flex w-full items-baseline gap-1.5">
+                <span className="agent-tag">{e ? TAG[tone] : "Waiting"}</span>
+                <span className="truncate text-cream/85" title={e?.summary}>{e?.summary ?? m.does}</span>
+              </span>
+            </button>
+          </Fragment>
         );
       })}
     </div>
@@ -58,9 +86,9 @@ export function DeskDrawer() {
   return (
     <AnimatePresence>
       {member && (
-        <Modal label={`The ${member.name}`} onClose={() => set({ drawer: null })}>
+        <Modal label={member.name} onClose={() => set({ drawer: null })}>
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="title text-2xl">The {member.name}</h2>
+            <h2 className="title text-2xl">{member.name}</h2>
             <button type="button" className="btn" onClick={() => set({ drawer: null })}>Close</button>
           </div>
           <p className="font-slip">{member.job}</p>
@@ -74,10 +102,10 @@ export function DeskDrawer() {
               {typeof latest.data.source === "string" && <p className="mb-0"><span className="stamp">{latest.data.source}</span></p>}
             </div>
           ) : (
-            <p>Nothing to report yet. The {member.name} has not acted since the app started.</p>
+            <p>Nothing to report yet. {member.name} has not acted since the app started.</p>
           )}
           {past.length > 1 && (
-            <ol aria-label={`${member.name}'s log`} className="crt m-0 list-none p-3 text-[0.875rem]">
+            <ol aria-label={`${member.name} log`} className="crt m-0 list-none p-3 text-[0.875rem]">
               {past.map((e) => (
                 <li key={e.timestamp + e.summary} className="flex gap-3 py-0.5">
                   <span className="flex-none">{hhmmss(e.timestamp)}</span>

@@ -105,7 +105,7 @@ const STEPS = [
   { target: "badge", title: "Know what you are looking at", text: "This badge always says whether prices are REPLAY, DELAYED, LIVE or SYNTHETIC, with the data time in IST." },
   { target: "river", title: "The Money River", text: "Wider water means more activity: turnover × relative volume × size of the move. It is activity, not actual buy or sell orders." },
   { target: "replay", title: "Replay a real session", text: "Play, step one candle, change speed, or jump straight to the next setup." },
-  { target: "desk", title: "Seven desk members", text: "Each lights only when it has really done something. Click a nameplate for its latest reasoning and timing." },
+  { target: "desk", title: "Seven steps, left to right", text: "Each lights up only when it has really done something. 'You' glows when a trade needs your decision. Click a step for its reasoning." },
   { target: "slips", title: "Trade slips", text: "A complete setup arrives here as a slip. Approve it, tear it up, or let it expire." },
   { target: "bell", title: "The Closing Bell", text: "Hold it for 1.5 seconds to block new entries, cancel orders, close positions and switch automation off." },
 ];

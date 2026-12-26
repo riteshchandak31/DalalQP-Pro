@@ -5,9 +5,9 @@ import { useNavigate } from "react-router";
 import { DeskBar } from "../components/DeskBar";
 import { ReplayBar } from "../components/ReplayBar";
 import { SlipCard } from "../components/SlipCard";
-import { pct, price, tone } from "../lib/format";
+import { pct, price, signed, tone } from "../lib/format";
 import { useStore } from "../lib/store";
-import type { Row } from "../lib/types";
+import type { Row, Trade } from "../lib/types";
 import { layoutRiver, nearest, type Plate } from "../scenes/riverLayout";
 import { RiverSvg } from "../scenes/RiverSvg";
 
@@ -72,7 +72,7 @@ function StockPlate({ row, plate, up, onOpen, onHover, compact }: {
           <span className="num text-[0.875rem]" title={`Relative volume over ${row.relvol_sessions} earlier sessions`}>{row.relvol.toFixed(1)}× vol</span>
         </span>
         {(!compact || (plate && plate.h > 62)) && (
-          <span className="block truncate text-[0.875rem] font-semibold" title={row.status_text}>{STATUS[row.status]}{row.score ? ` · score ${row.score}` : ""}</span>
+          <span className="block truncate text-[0.875rem] font-semibold" title={`${row.sector}. ${row.status_text}`}>{row.status === "none" || row.status === "watching" ? row.sector : `${STATUS[row.status]}${row.score ? ` · score ${row.score}` : ""}`}</span>
         )}
       </span>
       <span className="flex flex-none flex-col items-end gap-0.5">
@@ -83,7 +83,7 @@ function StockPlate({ row, plate, up, onOpen, onHover, compact }: {
   );
 }
 
-/** A stamped slip travels from the stock to the Jobber when an order fills. */
+/** A stamped slip travels from the stock to the Order Desk when an order fills. */
 function FlyingSlip() {
   const stamped = useStore((s) => s.stamped);
   const reduce = useStore((s) => s.prefs.reduceMotion);
@@ -138,7 +138,6 @@ export function RingView() {
   const detail = hover ? state.river.find((f) => f.symbol === hover.symbol) : null;
   const detailRow = hover ? [...gainers, ...losers].find((r) => r.symbol === hover.symbol) : null;
   const picking = gainers.length + losers.length > 0;
-  const slips = [...state.trades, ...[...state.recent].reverse().slice(0, 4)];
 
   const plates = (rows: Row[], up: boolean, offset: number) =>
     rows.map((row, i) => {
@@ -153,6 +152,8 @@ export function RingView() {
   // on a phone the whole page scrolls, with the replay controls first
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:overflow-hidden">
+      <DeskBar />
+      <NowLine />
       <div className="flex flex-none flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
         <section data-tour="river" aria-label="The Money River" className="relative flex min-h-[560px] min-w-0 flex-1 flex-col lg:min-h-0">
           <div ref={ref} className={`relative overflow-hidden ${compact ? "h-[250px] flex-none" : "min-h-0 flex-1"}`} data-testid="river"
@@ -185,26 +186,22 @@ export function RingView() {
             {!compact && !zoom && (
               <>
                 <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: layout.source[0], top: layout.source[1] }}>
-                  <div className="board px-3 py-2">
+                  <div className="board relative px-3 py-2">
+                    {!prefs.reduceMotion && <><span className="ripple" aria-hidden /><span className="ripple" style={{ animationDelay: "1.4s" }} aria-hidden /></>}
                     <div className="title text-xl text-taxi">{state.universe.replace("NIFTY", "Nifty ")}</div>
                     <div className="num text-[0.875rem]">{state.river.length} stocks</div>
                     <div className="hindi text-brass">बाज़ार</div>
                   </div>
                 </div>
-                {h > 420 && layout.sectors.filter((_, i) => layout.sectors.length <= 16 || h > 640 || i % 2 === 0).map((s) => (
-                  <span key={s.name} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm bg-[#0a1c17]/70 px-1 text-[0.875rem] leading-tight text-[#e3bd74]" style={{ left: s.x * 0.78, top: s.y }}>
-                    {s.name}
-                  </span>
-                ))}
-                <span className="pointer-events-none absolute right-3 top-1 font-slip up">▲ Gainers · long candidates</span>
-                <span className="pointer-events-none absolute bottom-1 right-3 font-slip down">▼ Losers · short candidates</span>
+                <span className="pointer-events-none absolute right-3 top-1 font-slip up">▲ Strongest 5 · may be bought</span>
+                <span className="pointer-events-none absolute bottom-1 right-3 font-slip down">▼ Weakest 5 · may be shorted</span>
               </>
             )}
             {!compact && !zoom && plates(gainers, true, 0)}
             {!compact && !zoom && plates(losers, false, 5)}
             {!compact && (
               <p className="pointer-events-none absolute bottom-1 left-3 m-0 max-w-[46%] rounded-sm bg-ink/75 px-2 py-0.5 text-[0.875rem]">
-                Stream width = turnover × relative volume × |% change|. It shows <strong>activity, not actual buy or sell orders</strong>.
+                Wider stream = busier stock. It shows <strong>activity, not actual buy or sell orders</strong>.
               </p>
             )}
             {!picking && (
@@ -243,23 +240,63 @@ export function RingView() {
         </section>
 
         <aside data-tour="slips" aria-label="Trade slips" className="flex w-full flex-none flex-col gap-2 overflow-y-auto border-brass/60 bg-ink/45 p-2 lg:w-[292px] lg:border-l 2xl:w-[340px]">
-          <h2 className="title m-0 text-lg text-taxi">Trade slips</h2>
-          {slips.length === 0 && (
+          <h2 className="title m-0 text-lg text-taxi">Your trades</h2>
+          {state.trades.length === 0 && (
             <p className="m-0 border border-dashed border-brass/70 p-3 text-[0.875rem]">
-              The spike is empty. A slip is pinned here when the Hound confirms a complete setup and the Muneem allows it.
+              Nothing to decide. A trade slip appears here when the Setup Hunter finds a complete setup and the Risk Guard allows it.
               {state.removed > 0 && ` ${state.removed} stocks were filtered out on this candle.`}
             </p>
           )}
           <AnimatePresence initial={false}>
-            {slips.map((t) => <SlipCard key={t.id} trade={t} compact />)}
+            {state.trades.map((t) => <SlipCard key={t.id} trade={t} compact />)}
           </AnimatePresence>
+          <Earlier trades={[...state.recent].reverse().slice(0, 5)} />
           <WhyNot rows={[...gainers, ...losers]} />
         </aside>
       </div>
       <div className="order-first flex-none lg:order-none"><ReplayBar /></div>
-      <div className="flex-none"><DeskBar /></div>
       <FlyingSlip />
     </div>
+  );
+}
+
+function Earlier({ trades }: { trades: Trade[] }) {
+  if (!trades.length) return null;
+  return (
+    <div className="flex-none text-[0.875rem]">
+      <h3 className="m-0 font-slip text-[0.95rem] text-brass">Earlier today</h3>
+      <ul className="m-0 list-none p-0">
+        {trades.map((t) => (
+          <li key={t.id} className="flex items-baseline justify-between gap-2 border-b border-brass/30 py-0.5">
+            <span><strong>{t.symbol}</strong> {t.side === "LONG" ? "▲ buy" : "▼ short"}</span>
+            {t.state === "CLOSED" ? <span className={`num ${tone(t.net)}`}>net {signed(t.net)}</span> : <span className="text-cream/80">{t.state.toLowerCase()}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One plain sentence: what is happening, and what the user can do about it. */
+function NowLine() {
+  const state = useStore((s) => s.state)!;
+  const pending = state.trades.filter((t) => t.state === "PENDING");
+  const open = state.trades.filter((t) => t.state === "OPEN");
+  const working = state.trades.filter((t) => t.state === "WORKING");
+  const names = (list: Trade[]) => list.map((t) => t.symbol).join(", ");
+  const replay = state.badge === "REPLAY" || state.badge === "SYNTHETIC";
+  const text = state.booting ? "Loading market data…"
+    : state.kill.on ? "The Closing Bell is on: nothing new will be placed until you release it."
+    : pending.length && !state.auto ? `Your turn: Approve or Tear up the slip for ${names(pending)}.`
+    : open.length ? `In a trade: ${names(open)}. The stop and targets are handled for you.${replay ? " Press Play to see how it goes." : ""}`
+    : working.length ? `Order waiting for ${names(working)}. It fills only if price trades through the entry.`
+    : state.replay.searching ? "Searching forward for the next setup…"
+    : replay && !state.replay.playing ? "No trade right now. Press Next setup to jump to one, or Play to watch the day."
+    : "Watching the 10 picked stocks. A slip appears on the right when a setup is complete.";
+  return (
+    <p data-testid="now" aria-live="polite" className={`m-0 flex-none px-3 py-1 text-[0.95rem] ${pending.length && !state.auto ? "bg-taxi font-semibold text-ink" : "bg-[#0a1c17] text-cream"}`}>
+      <span className="mr-2 font-slip">Now:</span>{text}
+    </p>
   );
 }
 
@@ -268,13 +305,13 @@ function WhyNot({ rows }: { rows: Row[] }) {
   const list = rows.filter((r) => r.status === "none" || r.status === "veto");
   if (!list.length) return null;
   return (
-    <div className="ledger flex-none p-2 pl-9 text-[0.875rem]">
-      <h3 className="m-0 font-slip text-[0.95rem]">Why no trade?</h3>
+    <details className="ledger flex-none p-2 pl-9 text-[0.875rem]">
+      <summary className="cursor-pointer font-slip text-[0.95rem]">Why no trade? ({list.length} stocks)</summary>
       {list.map((r) => (
         <button key={r.symbol} type="button" className="block w-full cursor-pointer border-0 bg-transparent p-0 py-0.5 text-left hover:underline" onClick={() => navigate(`/chart/${encodeURIComponent(r.symbol)}`)}>
           <strong>{r.symbol}</strong> {r.status_text}
         </button>
       ))}
-    </div>
+    </details>
   );
 }

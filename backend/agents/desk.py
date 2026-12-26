@@ -1,4 +1,4 @@
-"""The desk pipeline: Runner, Crier, Draughtsman, Hound, Old Hand, Muneem, Jobber.
+"""The desk pipeline: Price Feed, Stock Picker, Chart Marker, Setup Hunter, Second Opinion, Risk Guard, Order Desk.
 
 One Desk drives replay, delayed, live, paper and backtest. Each call to `process(day, t)` uses only
 candles closed at or before t.
@@ -89,7 +89,7 @@ class Desk:
             raise EntryBlocked("Release the kill switch first")
         if self.auto != on:
             self.db.put("auto", on)
-            self.hub.agent("Muneem", "info", f"Automation {'on' if on else 'off'}{': ' + why if why else ''}")
+            self.hub.agent("Risk Guard", "info", f"Automation {'on' if on else 'off'}{': ' + why if why else ''}")
 
     def halted(self) -> bool:
         return self.db.get("halted") == f"{self.run_id}|{self.day}"
@@ -119,7 +119,7 @@ class Desk:
         return None
 
     def _on_order(self, kind: str, trade: Trade, message: str) -> None:
-        self.hub.agent("Jobber", kind, message, trade.symbol, {"trade_id": trade.id, "kind": kind})
+        self.hub.agent("Order Desk", kind, message, trade.symbol, {"trade_id": trade.id, "kind": kind})
         self.hub.push("trade", {"id": trade.id, "kind": kind, "symbol": trade.symbol, "message": message,
                                 "fixture": trade.fixture})
 
@@ -148,7 +148,7 @@ class Desk:
             self.hunt(day, t, act=False)
 
     def manage(self, t: int) -> None:
-        """The Jobber: fills, expiry, the square-off time and the daily loss limit."""
+        """The Order Desk: fills, expiry, the square-off time and the daily loss limit."""
         started = time.perf_counter()
         s = self.params.strategy
         for trade in self.active_trades():
@@ -186,15 +186,15 @@ class Desk:
                 if trade.state in ("PENDING", "WORKING"):
                     self.oms.drop(trade.id, "CANCELLED", "daily loss limit", t)
             self.set_auto(False, "daily loss limit")
-            self.hub.agent("Muneem", "veto", f"Daily loss limit hit. No new trades until the next session.", started=started)
+            self.hub.agent("Risk Guard", "veto", f"Daily loss limit hit. No new trades until the next session.", started=started)
 
     def scan(self, day: str, t: int) -> None:
-        """Runner fetches, Crier ranks."""
+        """Price Feed fetches, Stock Picker ranks."""
         started = time.perf_counter()
         symbols = self.universe.symbols(self.universe_name)
         self.quotes = self.provider.snapshot(symbols, day, t)
         age = self.provider.data_age(t)
-        self.hub.agent("Runner", "warn" if self.stale() else "done",
+        self.hub.agent("Price Feed", "warn" if self.stale() else "done",
                        f"{len(self.quotes)} of {len(symbols)} prices at {hhmm(t)}" +
                        (f", stale by {age:.0f}s" if self.stale() else ""),
                        data={"count": len(self.quotes), "universe": self.universe_name}, started=started)
@@ -207,7 +207,7 @@ class Desk:
             self.db.put("previous_lists", names)
         summary = (f"Up: {', '.join(names['gainers']) or 'none'} | Down: {', '.join(names['losers']) or 'none'}"
                    if picking else f"Watching; picks begin at {self.params.strategy.no_entry_before}")
-        self.hub.agent("Crier", "done", summary, data=names | {"picking": picking}, started=started)
+        self.hub.agent("Stock Picker", "done", summary, data=names | {"picking": picking}, started=started)
 
     def analyse_symbol(self, symbol: str, day: str, t: int, side: str):
         q = next((q for q in self.quotes if q.symbol == symbol), None)
@@ -221,7 +221,7 @@ class Desk:
                        self.provider.tick_size(symbol))
 
     def hunt(self, day: str, t: int, act: bool = True) -> None:
-        """Draughtsman marks levels, Hound confirms setups, then review, risk and order."""
+        """Chart Marker marks levels, Setup Hunter confirms setups, then review, risk and order."""
         if minute_of_day(t) < minutes(self.params.strategy.no_entry_before):
             self.analyses, self.vetoes = {}, {}
             return
@@ -233,14 +233,14 @@ class Desk:
             if result:
                 self.analyses[q.symbol] = result
         if not picks:
-            self.hub.agent("Hound", "idle", "No stock qualifies, so there is nothing to examine", started=started)
+            self.hub.agent("Setup Hunter", "idle", "No stock qualifies, so there is nothing to examine", started=started)
             return
         levels = sum(len(a.levels) for a in self.analyses.values())
-        self.hub.agent("Draughtsman", "done", f"Marked {levels} levels on {len(self.analyses)} stocks",
+        self.hub.agent("Chart Marker", "done", f"Marked {levels} levels on {len(self.analyses)} stocks",
                        data={"levels": levels}, started=started)
         ready = [(q, self.analyses[q.symbol]) for q, _ in picks
                  if q.symbol in self.analyses and self.analyses[q.symbol].setup]
-        self.hub.agent("Hound", "done", f"{len(ready)} complete setup{'s' if len(ready) != 1 else ''}"
+        self.hub.agent("Setup Hunter", "done", f"{len(ready)} complete setup{'s' if len(ready) != 1 else ''}"
                        if ready else "No complete setup on this candle",
                        data={"symbols": [q.symbol for q, _ in ready]}, started=started)
         if not act:
@@ -274,7 +274,7 @@ class Desk:
         if not verdict.ok:
             if self.vetoes.get(q.symbol) != verdict.reason:
                 self.vetoes[q.symbol] = verdict.reason
-                self.hub.agent("Muneem", "veto", f"{q.symbol}: {verdict.reason}", q.symbol, {"reason": verdict.reason})
+                self.hub.agent("Risk Guard", "veto", f"{q.symbol}: {verdict.reason}", q.symbol, {"reason": verdict.reason})
             return None
         self.vetoes.pop(q.symbol, None)
 
@@ -285,7 +285,7 @@ class Desk:
                  "change_pct": round(q.change, 2), "nifty_change_pct": round(self.provider.index_change(day, t) or 0, 2),
                  "relative_volume": round(q.relvol, 2), "gap_pct": round(q.gap, 2), "time_ist": hhmm(t)}
         review = self.reviewer.review(f"{day}|{q.symbol}|{u.side}|{u.sweep_ts}|{self.params.fingerprint()}", facts)
-        self.hub.agent("Old Hand", "done" if review["decision"] == "APPROVE" else "veto",
+        self.hub.agent("Second Opinion", "done" if review["decision"] == "APPROVE" else "veto",
                        f"{q.symbol}: {review['decision']} ({review['source']})", q.symbol, review, started=started)
 
         split = split_quantity(verdict.qty)
@@ -300,7 +300,7 @@ class Desk:
             setup=json.dumps(u.to_dict()), review=json.dumps(review),
             risk_paise=abs(to_paise(u.entry) - to_paise(u.stop)) * verdict.qty, last_price_paise=to_paise(q.price))
         trade = self.db.save(trade)
-        self.hub.agent("Muneem", "done", f"{q.symbol}: {verdict.qty} shares, risk Rs {trade.risk_paise / 100:,.0f}",
+        self.hub.agent("Risk Guard", "done", f"{q.symbol}: {verdict.qty} shares, risk Rs {trade.risk_paise / 100:,.0f}",
                        q.symbol, {"qty": verdict.qty, "why": verdict.reason})
         self.hub.push("setup", {"trade_id": trade.id, "symbol": q.symbol, "side": u.side, "score": u.score,
                                 "auto": auto})
@@ -373,7 +373,7 @@ class Desk:
             results = self.close_all("kill switch")
             self.db.put("kill_results", results)
         failed = [r for r in results if not r["ok"]]
-        self.hub.agent("Jobber", "veto" if failed else "done",
+        self.hub.agent("Order Desk", "veto" if failed else "done",
                        f"Closing Bell: {len(results) - len(failed)} closed or cancelled, {len(failed)} still being retried",
                        data={"results": results})
         self.hub.push("kill", {"on": True, "results": results})
@@ -397,7 +397,7 @@ class Desk:
             self.db.put("kill", False)
             self.db.put("kill_results", [])
         self.hub.push("kill", {"on": False})
-        self.hub.agent("Muneem", "info", "Kill switch released. Automation stays off.")
+        self.hub.agent("Risk Guard", "info", "Kill switch released. Automation stays off.")
 
 
 __all__ = ["Desk", "EntryBlocked", "BAR", "INDEX", "LIVE_STATUSES"]

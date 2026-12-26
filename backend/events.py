@@ -10,7 +10,7 @@ from typing import Any
 
 log = logging.getLogger("dalal.events")
 
-AGENTS = ["Runner", "Crier", "Draughtsman", "Hound", "Old Hand", "Muneem", "Jobber"]
+AGENTS = ["Price Feed", "Stock Picker", "Chart Marker", "Setup Hunter", "Second Opinion", "Risk Guard", "Order Desk"]
 
 
 class EventHub:

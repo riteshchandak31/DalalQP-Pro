@@ -1,4 +1,4 @@
-"""The Crier's ranking rules, as pure functions."""
+"""The Stock Picker's ranking rules, as pure functions."""
 from __future__ import annotations
 
 from ..data.base import Quote

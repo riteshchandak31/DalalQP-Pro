@@ -1,4 +1,4 @@
-"""The Old Hand: an optional DeepSeek second opinion, with a rule-based fallback labelled RULES.
+"""The Second Opinion: an optional DeepSeek second opinion, with a rule-based fallback labelled RULES.
 
 It can only approve or reject. Entry, stop, targets and quantity never come from the model.
 """

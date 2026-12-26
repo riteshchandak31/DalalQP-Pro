@@ -334,9 +334,9 @@ test("top bar, desk, command palette and keyboard shortcuts", async () => {
   await recording.click();
   await expect(page.locator("html")).toHaveClass(/recording/);
   await recording.click();
-  for (const name of ["Runner", "Crier", "Draughtsman", "Hound", "Old Hand", "Muneem", "Jobber"]) {
-    await page.locator('[data-tour="desk"]').getByRole("button", { name: new RegExp(`The ${name}`) }).click();
-    const drawer = page.getByRole("dialog", { name: `The ${name}` });
+  for (const name of ["Price Feed", "Stock Picker", "Chart Marker", "Setup Hunter", "Second Opinion", "Risk Guard", "Order Desk"]) {
+    await page.locator('[data-tour="desk"]').getByRole("button", { name: new RegExp(name) }).click();
+    const drawer = page.getByRole("dialog", { name, exact: true });
     await expect(drawer).toBeVisible();
     await drawer.getByRole("button", { name: "Close" }).click();
     await expect(drawer).toBeHidden();

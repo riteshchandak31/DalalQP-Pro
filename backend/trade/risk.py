@@ -1,4 +1,4 @@
-"""The Muneem: position sizing and every risk limit, as pure functions over the day's trades."""
+"""The Risk Guard: position sizing and every risk limit, as pure functions over the day's trades."""
 from __future__ import annotations
 
 import math

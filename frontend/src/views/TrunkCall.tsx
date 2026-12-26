@@ -100,7 +100,7 @@ export default function TrunkCall() {
 
         <form className="ledger flex flex-col gap-2 rounded-sm p-4 pl-12" onSubmit={(e) => { e.preventDefault(); void save(["DEEPSEEK_API_KEY"]); }}>
           <h2 className="title m-0 text-xl">DeepSeek second opinion</h2>
-          <p className="m-0 text-[0.875rem]">A paid API at low cost. Without a key the Old Hand uses written rules. {link(links?.deepseek_keys, "Create a key")}</p>
+          <p className="m-0 text-[0.875rem]">A paid API at low cost. Without a key the Second Opinion uses written rules. {link(links?.deepseek_keys, "Create a key")}</p>
           {field("DEEPSEEK_API_KEY", "API key")}
           <p className="num m-0 text-[0.875rem]">Model: {data?.model}</p>
           <div className="flex flex-wrap gap-2">

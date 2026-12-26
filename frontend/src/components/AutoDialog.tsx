@@ -24,7 +24,7 @@ export function AutoDialog() {
         <p>Setups are being placed without a click. Switch it off to return to approval slips.</p>
       ) : (
         <>
-          <p>Setups scoring <strong>{state.auto_score} or more</strong> that pass the Muneem are placed without asking you, to <strong>{live ? "your broker with real money" : "paper"}</strong>.</p>
+          <p>Setups scoring <strong>{state.auto_score} or more</strong> that pass the Risk Guard are placed without asking you, to <strong>{live ? "your broker with real money" : "paper"}</strong>.</p>
           <ul className="num">
             <li>Capital {rupees(L.capital, 0)}, risk {L.risk_pct}% a trade ({rupees((L.capital * L.risk_pct) / 100, 0)})</li>
             <li>At most {L.max_open} open, {L.max_per_sector} per sector, {L.max_trades_day} trades a day</li>

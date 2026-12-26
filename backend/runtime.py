@@ -163,7 +163,7 @@ class Runtime:
                     except Exception as exc:
                         if not startup:
                             raise EntryBlocked(str(exc)) from None
-                        self.hub.agent("Runner", "warn", f"Live data unavailable: {exc}")
+                        self.hub.agent("Price Feed", "warn", f"Live data unavailable: {exc}")
                         source = "replay"
             if source == "delayed" and (self.offline or not self.replay_store.sessions()):
                 if not startup:

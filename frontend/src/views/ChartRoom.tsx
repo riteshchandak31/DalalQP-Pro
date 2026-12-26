@@ -72,7 +72,7 @@ export default function ChartRoom() {
           </div>
           {data && why && (
             <div data-testid="why">
-              {data.veto ? <p className="m-0 text-base"><strong>The Muneem said no.</strong> {data.veto}.</p>
+              {data.veto ? <p className="m-0 text-base"><strong>The Risk Guard said no.</strong> {data.veto}.</p>
                 : data.setup && !data.failed_rule ? <p className="m-0 text-base">A complete setup exists, so there is no rule to blame. It scored {data.setup.score} of 100.</p>
                 : <p className="m-0 text-base">{data.reason || "This stock has not been examined yet."}{data.reason ? "." : ""}</p>}
               {data.failed_rule && <p className="m-0 mt-2">First rule that failed: <strong>{data.checks.find((c) => c.rule === data.failed_rule)?.label}</strong>. A day without a trade is a normal result.</p>}

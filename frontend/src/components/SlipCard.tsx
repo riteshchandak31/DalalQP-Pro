@@ -56,7 +56,7 @@ export function SlipCard({ trade: t, compact }: { trade: Trade; compact?: boolea
         </p>
       )}
       <p className="m-0 mt-1">
-        <strong>{t.review.source === "AI" ? "AI view" : "Rule check"}: {t.review.decision === "APPROVE" ? "approve" : "reject"}.</strong>{" "}
+        <strong>Second opinion ({t.review.source === "AI" ? "AI" : "rules"}): {t.review.decision === "APPROVE" ? "take it" : "skip it"}.</strong>{" "}
         {!compact && t.review.plain_english}
       </p>
 

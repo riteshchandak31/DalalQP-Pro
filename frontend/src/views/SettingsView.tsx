@@ -97,8 +97,8 @@ export default function SettingsView() {
 
       <form className="flex flex-col gap-4" noValidate onSubmit={(e) => { e.preventDefault(); void save(params, "Settings saved. The same rules now apply to replay, paper and backtests."); }}>
         {group("strategy", "Strategy: the 1992 Sweep")}
-        {group("scanner", "Scanner: the Crier")}
-        {group("risk", "Risk: the Muneem")}
+        {group("scanner", "Scanner: the Stock Picker")}
+        {group("risk", "Risk: the Risk Guard")}
         <div className="sticky bottom-0 flex flex-wrap gap-2 bg-green/95 py-2">
           <button type="submit" className="btn btn-red" disabled={!edits}>Save changes</button>
           <button type="button" className="btn" disabled={!edits} onClick={() => setEdits(null)}>Discard</button>

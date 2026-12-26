@@ -5,9 +5,67 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Layout, Stream } from "./riverLayout";
 
-const SLOT_CAPACITY = 620;
-const THREAD_BUDGET = 6500;
+const SLOT_CAPACITY = 380;
+const THREAD_BUDGET = 3200;
 const COLORS = { up: [0.39, 0.89, 0.55], down: [0.89, 0.33, 0.25], thread: [0.78, 0.57, 0.23] } as const;
+
+// shared by the water and the streaks so that both meander together
+const path = /* glsl */ `
+  vec2 flowPoint(vec2 p0, vec2 p1, vec2 p2, vec2 p3, float t, float row, float time, out vec2 dir) {
+    float u = 1.0 - t;
+    vec2 p = u*u*u*p0 + 3.0*u*u*t*p1 + 3.0*u*t*t*p2 + t*t*t*p3;
+    vec2 tangent = 3.0*u*u*(p1-p0) + 6.0*u*t*(p2-p1) + 3.0*t*t*(p3-p2);
+    dir = normalize(tangent + vec2(0.0001, 0.0));
+    float wave = sin(t * 11.0 - time * 1.7 + row * 2.3) * 4.0 * sin(3.14159 * t);
+    return p + vec2(-dir.y, dir.x) * wave;
+  }
+`;
+
+const water = /* glsl */ `
+  uniform sampler2D uFrom, uTo;
+  uniform float uMix, uTime, uFocus, uPulseRow, uPulseT;
+  uniform vec2 uSize;
+  attribute float aRow, aT, aSide;
+  out vec3 vColor;
+  out float vT, vSide, vAlpha, vSpeed, vRow;
+  ${path}
+  vec4 data(int i) {
+    ivec2 at = ivec2(i, int(aRow));
+    return mix(texelFetch(uFrom, at, 0), texelFetch(uTo, at, 0), uMix);
+  }
+  void main() {
+    vec4 a = data(0), b = data(1), c = data(2), d = data(3);
+    vec2 dir;
+    vec2 p = flowPoint(a.xy, a.zw, b.xy, b.zw, aT, aRow, uTime, dir);
+    float width = max(c.w, 1.2) * (0.2 + 0.8 * smoothstep(0.0, 0.5, aT)) * 1.25;
+    p += vec2(-dir.y, dir.x) * aSide * width;
+    float pulse = abs(aRow - uPulseRow) < 0.5 ? smoothstep(0.14, 0.0, abs(aT - uPulseT)) : 0.0;
+    float dim = uFocus < 0.0 ? 1.0 : (abs(aRow - uFocus) < 0.5 ? 1.7 : 0.18);
+    vColor = mix(c.rgb, vec3(1.0, 0.76, 0.16), pulse);
+    vT = aT; vSide = aSide; vRow = aRow; vSpeed = d.y;
+    // the ten picked streams are full water; the rest of the market is a faint trickle
+    vAlpha = step(0.001, d.x) * dim * (aRow < 9.5 ? 0.34 : 0.1) + pulse * 0.7;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p.x - uSize.x * 0.5, uSize.y * 0.5 - p.y, 0.0, 1.0);
+  }
+`;
+
+const waterFragment = /* glsl */ `
+  precision highp float;
+  uniform float uTime;
+  in vec3 vColor;
+  in float vT, vSide, vAlpha, vSpeed, vRow;
+  out vec4 outColor;
+  void main() {
+    float body = pow(max(0.0, 1.0 - vSide * vSide), 1.5);
+    // bands of light running downstream, two sizes so they never look mechanical
+    float run = vT - uTime * vSpeed * 1.5;
+    float bands = 0.55 + 0.3 * sin(run * 38.0 + vSide * 2.5 + vRow) + 0.25 * sin(run * 91.0 - vSide * 4.0 + vRow * 3.0);
+    float ends = smoothstep(0.0, 0.14, vT) * (1.0 - smoothstep(0.96, 1.0, vT));
+    float a = clamp(body * bands * vAlpha * ends, 0.0, 1.0);
+    if (a < 0.004) discard;
+    outColor = vec4(vColor * a, a);
+  }
+`;
 
 const vertex = /* glsl */ `
   uniform sampler2D uFrom, uTo;
@@ -16,7 +74,7 @@ const vertex = /* glsl */ `
   attribute float aRow, aPhase, aSide, aPointSize, aKind, aRank;
   out vec3 vColor;
   out float vAlpha, vAngle, vKind;
-
+  ${path}
   vec4 data(int i) {
     ivec2 at = ivec2(i, int(aRow));
     return mix(texelFetch(uFrom, at, 0), texelFetch(uTo, at, 0), uMix);
@@ -26,11 +84,10 @@ const vertex = /* glsl */ `
     vec4 a = data(0), b = data(1), c = data(2), d = data(3);
     vec2 p0 = a.xy, p1 = a.zw, p2 = b.xy, p3 = b.zw;
     float width = c.w, density = d.x;
-    float t = fract(aPhase + uTime * d.y);
-    float u = 1.0 - t;
-    vec2 p = u*u*u*p0 + 3.0*u*u*t*p1 + 3.0*u*t*t*p2 + t*t*t*p3;
-    vec2 tangent = 3.0*u*u*(p1-p0) + 6.0*u*t*(p2-p1) + 3.0*t*t*(p3-p2);
-    vec2 dir = normalize(tangent + vec2(0.0001, 0.0));
+    // each streak keeps its own pace
+    float t = fract(aPhase + uTime * d.y * (0.7 + 0.7 * fract(aPhase * 37.0)));
+    vec2 dir;
+    vec2 p = flowPoint(p0, p1, p2, p3, t, aRow, uTime, dir);
     float spread = width * (0.25 + 0.75 * smoothstep(0.0, 0.45, t));
     p += vec2(-dir.y, dir.x) * aSide * spread;
 
@@ -38,7 +95,7 @@ const vertex = /* glsl */ `
     float dim = uFocus < 0.0 ? 1.0 : (abs(aRow - uFocus) < 0.5 ? 1.5 : 0.16);
     vColor = mix(c.rgb, vec3(1.0, 0.76, 0.16), pulse);
     // particles crowd together at the source, so they are faint there and brighten as the water spreads
-    vAlpha = dim * d.z * mix(0.34, 1.0, smoothstep(0.02, 0.5, t)) * (1.0 - smoothstep(0.985, 1.0, t)) + pulse;
+    vAlpha = dim * d.z * mix(0.34, 1.0, smoothstep(0.02, 0.5, t)) * (1.0 + 0.8 * smoothstep(0.84, 0.97, t)) * (1.0 - smoothstep(0.985, 1.0, t)) + pulse;
     vAngle = atan(-dir.y, dir.x);
     vKind = aKind;
     // screen pixels (top-left origin) to clip space around the camera
@@ -58,16 +115,17 @@ const fragment = /* glsl */ `
     vec2 q = gl_PointCoord - 0.5;
     float s = sin(vAngle), c = cos(vAngle);
     q = mat2(c, -s, s, c) * q;
-    float shape;
-    if (vKind < 0.5) {            // an order slip with a printed line
-      vec2 d = abs(q) - vec2(0.42, 0.17);
-      shape = smoothstep(0.07, -0.02, max(d.x, d.y));
-      shape *= 1.0 - 0.45 * step(abs(q.y), 0.035) * step(abs(q.x), 0.28);
-    } else {                      // a coin
+    float shape, glow;
+    float x = q.x + 0.5;          // 0 at the tail, 1 at the head, pointing downstream
+    if (vKind < 0.5) {            // a comet streak: thin fading tail, bright head
+      float half_ = 0.015 + 0.075 * x;
+      shape = smoothstep(half_, half_ * 0.3, abs(q.y)) * x * x * smoothstep(1.0, 0.9, x);
+      glow = smoothstep(0.2, 0.0, length(q - vec2(0.34, 0.0))) * 0.55;
+    } else {                      // a droplet of light
       float r = length(q);
-      shape = smoothstep(0.34, 0.26, r) * (0.65 + 0.35 * smoothstep(0.12, 0.2, r));
+      shape = smoothstep(0.2, 0.08, r);
+      glow = smoothstep(0.5, 0.0, r) * 0.3;
     }
-    float glow = smoothstep(0.5, 0.0, length(q)) * 0.28;
     float a = clamp((shape + glow) * vAlpha, 0.0, 1.0);
     if (a < 0.01) discard;
     outColor = vec4(vColor * a, a);
@@ -105,9 +163,9 @@ function buildGeometry(threadRows: number) {
       row[i] = r;
       phase[i] = rand();
       side[i] = rand() + rand() - 1; // denser in the middle of the stream
-      const coin = rand() < 0.28;
+      const coin = rand() < 0.2;
       kind[i] = coin ? 1 : 0;
-      size[i] = r < 10 ? (coin ? 6 + rand() * 4 : 8 + rand() * 6) : 4.5 + rand() * 2.5;
+      size[i] = r < 10 ? (coin ? 7 + rand() * 6 : 18 + rand() * 18) : 9 + rand() * 6;
       rank[i] = k / n;
     }
   }
@@ -120,6 +178,32 @@ function buildGeometry(threadRows: number) {
   add("aPointSize", size);
   add("aKind", kind);
   add("aRank", rank);
+  return g;
+}
+
+function buildWater(rows: number) {
+  const SEG = 72;
+  const row: number[] = [], t: number[] = [], side: number[] = [], index: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    const base = row.length;
+    for (let i = 0; i <= SEG; i++) {
+      for (const sd of [-1, 1]) {
+        row.push(r);
+        t.push(i / SEG);
+        side.push(sd);
+      }
+    }
+    for (let i = 0; i < SEG; i++) {
+      const v = base + i * 2;
+      index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(row.length * 3), 3));
+  g.setAttribute("aRow", new THREE.Float32BufferAttribute(row, 1));
+  g.setAttribute("aT", new THREE.Float32BufferAttribute(t, 1));
+  g.setAttribute("aSide", new THREE.Float32BufferAttribute(side, 1));
+  g.setIndex(index);
   return g;
 }
 
@@ -157,7 +241,19 @@ function Particles({ layout, width, height, focus, pulse, zoomTo, quality, onSlo
         uSize: { value: new THREE.Vector2(1, 1) },
       },
     });
-    return { geometry, from, to, material, fresh: true };
+    // the water shares every uniform with the streaks, so both move together
+    const waterMaterial = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: water,
+      fragmentShader: waterFragment,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: material.uniforms,
+    });
+    return { geometry, from, to, material, waterGeometry: buildWater(rows), waterMaterial, fresh: true };
   }, [rows]);
 
   useEffect(() => () => {
@@ -165,6 +261,8 @@ function Particles({ layout, width, height, focus, pulse, zoomTo, quality, onSlo
     res.from.dispose();
     res.to.dispose();
     res.material.dispose();
+    res.waterGeometry.dispose();
+    res.waterMaterial.dispose();
   }, [res]);
 
   // a new ranking: freeze what is on screen as the start, then ease towards the new paths
@@ -226,7 +324,12 @@ function Particles({ layout, width, height, focus, pulse, zoomTo, quality, onSlo
     u.uQuality.value = quality === "high" ? 1 : quality === "low" ? 0.45 : s.quality;
   });
 
-  return <points geometry={res.geometry} material={res.material} frustumCulled={false} />;
+  return (
+    <>
+      <mesh geometry={res.waterGeometry} material={res.waterMaterial} frustumCulled={false} />
+      <points geometry={res.geometry} material={res.material} frustumCulled={false} />
+    </>
+  );
 }
 
 export default function River(props: Props) {
