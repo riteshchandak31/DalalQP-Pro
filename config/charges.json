@@ -1,0 +1,18 @@
+{
+  "as_of": "2026-12-26",
+  "segment": "NSE equity intraday",
+  "sources": [
+    "https://www.angelone.in/exchange-transaction-charges",
+    "https://zerodha.com/charges/ (cross-check of statutory charges)"
+  ],
+  "brokerage_pct": 0.1,
+  "brokerage_cap_rupees": 20,
+  "brokerage_min_rupees": 5,
+  "stt_sell_pct": 0.025,
+  "exchange_txn_pct": 0.0030699,
+  "sebi_per_crore_rupees": 10,
+  "stamp_buy_pct": 0.003,
+  "ipft_pct": 0.0000001,
+  "gst_pct": 18,
+  "gst_applies_to": ["brokerage", "exchange", "sebi", "ipft"]
+}
