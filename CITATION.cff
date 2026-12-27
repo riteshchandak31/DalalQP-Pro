@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Dalal Pilot '92: a multi-agent trading desk for price-action research on Indian equities"
+type: software
+authors:
+  - family-names: Kumar
+    given-names: Sumedh
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/sumedhkumar/DalalQP-Pro"
