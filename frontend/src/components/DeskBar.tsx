@@ -1,7 +1,6 @@
 import { AnimatePresence } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Calculator, ListOrdered, Newspaper, PencilRuler, Radio, Send, ShieldCheck, Target, User } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, type CSSProperties } from "react";
 import { get } from "../lib/api";
 import { hhmmss } from "../lib/format";
 import { useStore } from "../lib/store";
@@ -9,15 +8,16 @@ import type { AgentEvent, News } from "../lib/types";
 import { Modal } from "./Modal";
 
 // In pipeline order. Only Second Opinion can use AI; the others are fixed rules.
+// `face` is the character, `prop` the tool it works with and `move` how that tool animates.
 export const DESK = [
-  { name: "Price Feed", icon: Radio, does: "Gets prices", job: "Fetches prices and checks their freshness" },
-  { name: "Stock Picker", icon: ListOrdered, does: "Picks 10 stocks", job: "Ranks the market and picks the strongest 5 and weakest 5" },
-  { name: "News Reader", icon: Newspaper, does: "Reads headlines", job: "Scores recent headlines; good or bad news raises or lowers a setup score" },
-  { name: "Chart Marker", icon: PencilRuler, does: "Draws levels", job: "Marks levels, fair value gaps and Fibonacci zones" },
-  { name: "Setup Hunter", icon: Target, does: "Finds the trade", job: "Finds sweeps and confirms complete setups" },
-  { name: "Second Opinion", icon: Bot, does: "Reviews it", job: "Second opinion: AI if a key is set, otherwise written rules" },
-  { name: "Risk Guard", icon: ShieldCheck, does: "Sizes and limits", job: "Sizes the trade and applies every risk limit; can veto anything" },
-  { name: "Order Desk", icon: Send, does: "Places orders", job: "Sends orders and manages positions" },
+  { name: "Price Feed", face: "🧑‍💻", prop: "📡", move: "beam", does: "I fetch prices", job: "Fetches prices and checks their freshness" },
+  { name: "Stock Picker", face: "🧐", prop: "📋", move: "flip", does: "I pick 10 stocks", job: "Ranks the market and picks the strongest 5 and weakest 5" },
+  { name: "News Reader", face: "🤓", prop: "📰", move: "flip", does: "I read headlines", job: "Scores recent headlines; good or bad news raises or lowers a setup score" },
+  { name: "Chart Marker", face: "🧑‍🎨", prop: "✏️", move: "scribble", does: "I draw levels", job: "Marks levels, fair value gaps and Fibonacci zones" },
+  { name: "Setup Hunter", face: "🕵️", prop: "🔍", move: "search", does: "I hunt setups", job: "Finds sweeps and confirms complete setups" },
+  { name: "Second Opinion", face: "🧑‍⚖️", prop: "⚖️", move: "weigh", does: "I double-check", job: "Second opinion: AI if a key is set, otherwise written rules" },
+  { name: "Risk Guard", face: "💂", prop: "🛡️", move: "guard", does: "I limit risk", job: "Sizes the trade and applies every risk limit; can veto anything" },
+  { name: "Order Desk", face: "🧑‍💼", prop: "📨", move: "send", does: "I place orders", job: "Sends orders and manages positions" },
 ];
 
 const TONE: Record<string, "done" | "warn" | "stop" | "idle"> = {
@@ -25,7 +25,9 @@ const TONE: Record<string, "done" | "warn" | "stop" | "idle"> = {
 };
 const TAG = { done: "Done", warn: "Note", stop: "Blocked", idle: "Waiting" };
 
-/** The eight desk members as one left-to-right flow, with the user's decision where it happens. */
+const MOOD = { done: "✅", warn: "❗", stop: "✋", idle: "" };
+
+/** The eight desk members as characters handing work down one line, with the user's decision where it happens. */
 export function DeskBar() {
   const state = useStore((s) => s.state);
   const set = useStore((s) => s.set);
@@ -35,15 +37,17 @@ export function DeskBar() {
       {DESK.map((m, i) => {
         const e: AgentEvent | undefined = state?.agents?.[m.name];
         const tone = e ? TONE[e.status] ?? "done" : "idle";
-        const Icon = m.icon;
-        const delay = { animationDelay: `${i * 140}ms` };
+        const opinion = m.name === "Second Opinion" && tone !== "idle";
+        const mood = opinion ? (tone === "stop" ? "👎" : "👍") : MOOD[tone];
+        // every animation keyed on the timestamp plays once per real event, one member after another
+        const wait = { "--wait": `${i * 110}ms` } as CSSProperties;
         return (
           <Fragment key={m.name}>
             {m.name === "Order Desk" && (
               <>
                 <span className="pipe" aria-hidden />
                 <div className={`you ${waiting ? "you-turn" : ""}`} role="status" aria-label={state?.auto ? "Automation decides" : waiting ? "Your turn to approve" : "Your approval step"}>
-                  {state?.auto ? <Calculator size={16} aria-hidden /> : <User size={16} aria-hidden />}
+                  <span className="you-face" aria-hidden>{state?.auto ? "🤖" : waiting ? "🙋" : "🧑"}</span>
                   <strong>{state?.auto ? "Auto" : "You"}</strong>
                   <span>{state?.auto ? "score 75+" : waiting ? `${waiting} to decide` : "approve"}</span>
                 </div>
@@ -51,19 +55,25 @@ export function DeskBar() {
             )}
             {i > 0 && (
               <span className="pipe" aria-hidden>
-                {e && <span key={e.timestamp} className="packet" style={delay} />}
+                {e && <span key={e.timestamp} className="packet" style={wait}>📄</span>}
               </span>
             )}
-            <button type="button" onClick={() => set({ drawer: m.name })} className={`agent agent-${tone}`}>
-              {/* plays once for each real event from this member, one after another down the line */}
-              {e && <span key={e.timestamp} className="agent-flash" style={delay} aria-hidden />}
-              <span className="flex w-full items-center gap-1.5">
-                <span className="agent-icon" aria-hidden><Icon size={15} /></span>
-                <span className="truncate font-semibold text-cream">{m.name}</span>
+            <button type="button" onClick={() => set({ drawer: m.name })} className={`agent agent-${tone}`} style={{ "--beat": `${i * -0.37}s` } as CSSProperties}>
+              {e && <span key={e.timestamp} className="agent-flash" style={wait} aria-hidden />}
+              <span className="portrait" aria-hidden>
+                <span className="bob">
+                  <span key={e?.timestamp ?? "idle"} className={e ? "hop" : "asleep"} style={wait}>{m.face}</span>
+                </span>
+                <span key={`p${e?.timestamp}`} className={`prop ${e ? `prop-${m.move}` : ""}`} style={wait}>{m.prop}</span>
+                {e ? <span key={`m${e.timestamp}`} className="mood" style={wait}>{mood}</span> : <span className="zzz">💤</span>}
               </span>
-              <span className="flex w-full items-baseline gap-1.5">
-                <span className="agent-tag">{!e ? "Waiting" : m.name === "Second Opinion" && tone !== "idle" ? (tone === "stop" ? "Says skip" : "Says take") : TAG[tone]}</span>
-                <span className="truncate text-cream/85" title={e?.summary}>{e?.summary ?? m.does}</span>
+              <span className="w-full truncate text-center font-semibold text-cream">{m.name}</span>
+              <span className="bubble">
+                {e && <span key={`d${e.timestamp}`} className="typing" style={wait} aria-hidden><i /><i /><i /></span>}
+                <span key={e?.timestamp ?? "idle"} className={`line-clamp-2 ${e ? "said" : ""}`} style={wait} title={e?.summary}>
+                  <strong className="agent-tag">{!e ? "Waiting" : opinion ? (tone === "stop" ? "Says skip" : "Says take") : TAG[tone]}</strong>{" "}
+                  {e?.summary ?? m.does}
+                </span>
               </span>
             </button>
           </Fragment>
@@ -89,7 +99,7 @@ export function DeskDrawer() {
       {member && (
         <Modal label={member.name} onClose={() => set({ drawer: null })}>
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="title text-2xl">{member.name}</h2>
+            <h2 className="title text-2xl"><span aria-hidden>{member.face}</span> {member.name}</h2>
             <button type="button" className="btn" onClick={() => set({ drawer: null })}>Close</button>
           </div>
           <p className="font-slip">{member.job}</p>
